@@ -297,7 +297,7 @@
     } else if (typeof AnkiDroidJS !== 'undefined') {
       showAnswer();
     } else {
-      gameStore.setBoardMode('Viewer');
+      (window as any)?.updateChessMode('Viewer');
     }
   }
 </script>

@@ -62,12 +62,15 @@ export class GameStore {
   // --- Private State ---
   #flipBoolean: boolean; // Board orientation
   #storedScore: PuzzleScored | null = null;
+  #mirrorState: MirrorState = 'original';
+  #overridePgn: string | null = null;
   #trackedPathKey: string | undefined;
   #moveMap = new Map<string, CustomPgnMove>();
   #moveDebounce = $state<ReturnType<typeof setTimeout> | null>(null);
   #getPgn: () => string;
   #getBoardMode: () => BoardModes;
   #getConfig: () => UserConfigOpts;
+  #pendingInitScripts = $state(false); // Track new CG instance and PGN fully Parsed
 
   #orientBool: boolean; // Track randomOrientation boolean
   #storage: GameStorage;
@@ -104,47 +107,61 @@ export class GameStore {
     this.#flipBoolean = $state(false);
     this.#orientBool = $state(false);
 
-    let PGN = this.#getPgn();
+    let rawPGN = this.#getPgn();
     //
 
-    this.setBoardMode(this.boardMode);
-    this.loadNewGame(PGN);
+    this.#setBoardMode(this.boardMode);
+    this.#loadNewGame(rawPGN);
     $effect(() => {
       $inspect(this.viewOnly);
     });
 
     $effect(() => {
+      // Handle new rawPGN (paste PGN)
       const newPGN = this.#getPgn();
-      if (newPGN === PGN) return;
-      PGN = newPGN;
+      if (newPGN === rawPGN) return;
+      rawPGN = newPGN;
       this.timerStore.reset();
       this.#storage.clearGame();
       this.#resetGameState();
       this.rootGame = undefined;
       this.#moveMap.clear();
       untrack(() => {
-        this.loadNewGame(PGN);
+        this.#loadNewGame(rawPGN);
       });
     });
 
     let modeTrack = this.boardMode;
     $effect(() => {
+      // Handle boardMode changes (Dev menu)
       const boardMode = this.boardMode;
       if (boardMode === modeTrack) return;
       modeTrack = boardMode;
-      const PGN = this.#getPgn();
 
       untrack(() => {
-        this.setBoardMode(this.boardMode);
+        this.#setBoardMode(this.boardMode);
       });
 
       const reloadCheck = /^Puzzle|Study$/.test(boardMode) && this.config.mirror;
       if (reloadCheck) {
         untrack(() => {
-          this.loadNewGame(PGN);
+          this.#loadNewGame(rawPGN);
         });
       }
       this.customAnimation({ preFen: this.fen, animate: false });
+    });
+
+    $effect(() => {
+      if (!this.#pendingInitScripts) return;
+
+      // Wait until we have a parsed game, a mounted board, and scripts pending
+      if (this.cg && this.rootGame) {
+        untrack(() => {
+          this.#runPostLoadScripts();
+        });
+
+        this.#pendingInitScripts = false; // Reset so it only runs once per load
+      }
     });
 
     $effect(() => {
@@ -403,31 +420,52 @@ export class GameStore {
    * METHODS
    */
 
-  setBoardMode(boardMode: BoardModes) {
+  #setBoardMode(boardMode: BoardModes) {
+    // handle config states when setting BoardModes
+    this.engineStore.stopAndClear();
     this.timerStore.reset();
+    this.#overridePgn = null; // Reset override on mode change
+
     if (boardMode !== 'Viewer') {
+      // Game state only saved when changing to viewer mode
       this.#storage.clearGame();
       this.#resetGameState();
     }
 
-    if (boardMode === 'Viewer' && !this.config.storePgnPath) {
-      this.pgnPath = [];
+    if (this.boardMode === 'Viewer') {
+      const storedScore = this.#storage.get('chess_puzzle_score');
+      this.#orientBool = this.#storage.get('chess_randOrientBool') === 'true';
+      this.#flipBoolean = this.#storage.get('chess_flipBoolean') === 'true';
+      this.#storedScore = (storedScore as PuzzleScored) ?? null;
+
+      const storedMirror = this.#storage.get('chess_mirrorState');
+      if (storedMirror && this.config.mirror) this.#mirrorState = storedMirror as MirrorState;
+
+      // Check for AI PGN override
+      const aiPgn = this.#storage.get('chess_aiPgn');
+      if (aiPgn) this.#overridePgn = aiPgn;
+
+      if (!this.config.storePgnPath) this.pgnPath = [];
+      // Clear storage after 'Viewer' load
+      this.#storage.clearGame();
     }
 
     if (/^(Puzzle|Study)$/.test(boardMode)) {
-      this.#resetGameState();
-      this.engineStore.enabled = false;
-      this.engineStore.stop();
       this.timerStore.start();
-      const shouldPlayAiMove = boardMode === 'Puzzle' && this.config.flipBoard;
-      if (shouldPlayAiMove) {
+
+      // Handle Mirror setup
+      if (boardMode === 'Puzzle' && this.config.mirror) {
+        const forcedMirror = typeof window !== 'undefined' ? (window as any).DEV_OVERRIDES?.mirrorState : null;
+        this.#mirrorState = forcedMirror || assignMirrorState();
+        this.#storage.set('chess_mirrorState', `${this.#mirrorState}`);
+      } else {
+        this.#mirrorState = 'original';
+      }
+
+      const shouldFlip = boardMode === 'Puzzle' && this.config.flipBoard;
+      if (shouldFlip) {
         this.#flipBoolean = true;
         this.#storage.set('chess_flipBoolean', 'true');
-        this.cg &&
-          this.setTrackedTimeout(() => {
-            // FIXME need to pass after initial load to make sure fen is correct
-            playAiMove(this, 0);
-          }, 100);
       } else if (this.#orientBool) {
         this.#orientBool = false;
       }
@@ -438,60 +476,26 @@ export class GameStore {
     } else if (boardMode === 'AI') {
       this.#orientBool = false;
       this.#flipBoolean = false;
-      this.setTrackedTimeout(() => {
-        // FIXME need to pass after initial load to make sure fen is correct
-        this.engineStore.aiInit(this.fen);
-      }, 200);
       this.#storage.clearGame();
     }
-    requestAnimationFrame(() => {
-      this.cg?.redrawAll();
-    });
-
+    // Que post-load scripts
+    this.#pendingInitScripts = true;
   }
 
-  loadNewGame(rawPGN: string) {
-    let PGN = rawPGN;
-    let mirrorState: MirrorState = 'original';
+  #loadNewGame(rawPGN: string) {
+    // Parse rawPGN with mlieberts parser and augment with custom move information
 
-    // --- State Persistence (Card Flip) ---
+    this.destroy();
 
-    if (this.boardMode === 'Viewer') {
-      const storedScore = this.#storage.get('chess_puzzle_score');
-      this.#orientBool = this.#storage.get('chess_randOrientBool') === 'true';
-      this.#flipBoolean = this.#storage.get('chess_flipBoolean') === 'true';
-      this.#storedScore = (storedScore as PuzzleScored) ?? null;
-
-      const aiPgn = this.#storage.get('chess_aiPgn');
-      if (aiPgn && this.boardMode === 'Viewer') PGN = aiPgn;
-
-      const storedMirror = this.#storage.get('chess_mirrorState');
-      if (storedMirror && this.config.mirror) mirrorState = storedMirror as MirrorState;
-      if (!this.config.storePgnPath) this.pgnPath = [];
-      // Clear storage after 'Viewer' load
-      this.#storage.clearGame();
-    } else if (/^(Puzzle|Study)$/.test(this.boardMode)) {
-      if (this.boardMode === 'Puzzle') {
-        if (this.config.mirror) {
-          // Trapdoor for Playwright tests
-          const forcedMirror = typeof window !== 'undefined' ? (window as any).DEV_OVERRIDES?.mirrorState : null
-
-          mirrorState = forcedMirror || assignMirrorState();
-          this.#storage.set('chess_mirrorState', `${mirrorState}`);
-        }
-      }
-    }
-
-    this.rootGame = undefined;
-    this.#moveMap.clear();
+    const PGN = this.#overridePgn || rawPGN;
 
     const parsedData = parsePGN(PGN);
     const parsedPgn = parsedData.parsedPgn;
 
-    // Capture the error (if any)
     this.parseError = parsedData.error || null;
 
-    mirrorPGN(parsedPgn, mirrorState);
+    // Use the class state mapped in #setBoardMode
+    mirrorPGN(parsedPgn, this.#mirrorState);
 
     this.rootGame = parsedPgn;
     this.startFen = this.rootGame.tags?.FEN ?? DEFAULT_POSITION;
@@ -508,10 +512,29 @@ export class GameStore {
       this.rootGame.moves = [];
       this.#moveMap.clear();
     }
-    if (this.cg) {
-      // Load position with no animations
-      this.customAnimation({ preFen: this.fen, animate: false });
+  }
+
+  #runPostLoadScripts() {
+    // Autorun scripts when new game instance has finished loading
+    const isStartOfFlippedPuzzle = this.boardMode === 'Puzzle' && this.config.flipBoard && this.hasNext
+    if (isStartOfFlippedPuzzle) {
+      // Only play if we are at the very start of the puzzle
+      if (!this.currentPathKey) {
+        this.setTrackedTimeout(() => {
+          playAiMove(this, 0);
+        }, 200);
+      }
+    } else if (this.boardMode === 'AI') {
+      this.engineStore.aiInit(this.fen);
     }
+
+    // Load position with no animations
+    this.customAnimation({ preFen: this.fen, animate: false });
+    requestAnimationFrame(() => {
+      // Redraw to fix piece alignment bugs when changing UI elements
+      // FIXME add playwright test here for changing to viewer
+      this.cg?.redrawAll();
+    });
   }
 
   customAnimation(animation: { preFen: string | null; animate: boolean; postFen?: string }): void {
@@ -635,13 +658,6 @@ export class GameStore {
     });
 
     observer.observe(root);
-
-    const shouldPlayAiMove = this.boardMode === 'Puzzle' && this.config.flipBoard;
-    if (shouldPlayAiMove) {
-      this.setTrackedTimeout(() => {
-        playAiMove(this, 0);
-      }, 200);
-    }
 
     return {
       destroy: () => {
