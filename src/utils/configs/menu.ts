@@ -357,16 +357,7 @@ export function getMenuData(
                 options: ['Viewer', 'Puzzle', 'AI', 'Study'],
                 value: gameStore.boardMode,
                 onChange: (val: any) => {
-                  // Ping the Svelte App directly (Desktop / iOS / Dev)
-                  if ((window as any).updateChessMode) {
-                    (window as any).updateChessMode(val);
-                  }
-
-                  // Update the DOM attribute to keep everything perfectly in sync
-                  const rootEl = document.getElementById('chessRs-root');
-                  if (rootEl) {
-                    rootEl.setAttribute('data-boardMode', val);
-                  }
+                  (window as any)?.updateChessMode(val);
                 },
               },
               {
