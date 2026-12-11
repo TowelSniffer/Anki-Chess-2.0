@@ -6,6 +6,7 @@ import genanki
 import os
 import json
 import shutil
+import hashlib
 
 # define the Unique Model (Note Type)
 # a unique ID once for the Model and Deck to preserve scheduling if we update later.
@@ -117,7 +118,20 @@ for name, content in [('Front.html', final_front), ('Back.html', final_back), ('
 for file_path in media_files:
     shutil.copy2(file_path, os.path.join(bundle_dir, 'media', os.path.basename(file_path)))
 
+# Identifies this exact build, so the add-on also reinstalls a rebuilt template that kept the
+# same version number (e.g. while developing)
+build_hash = hashlib.sha256()
+for root, _dirs, files in sorted(os.walk(bundle_dir)):
+    for name in sorted(files):
+        build_hash.update(name.encode())
+        with open(os.path.join(root, name), 'rb') as f:
+            build_hash.update(f.read())
+
 with open(os.path.join(bundle_dir, 'version.json'), 'w', encoding='utf-8') as f:
-    json.dump({'version': version, 'stockfish_version': stockfish_version}, f, indent=2)
+    json.dump(
+        {'version': version, 'build': build_hash.hexdigest()[:12], 'stockfish_version': stockfish_version},
+        f,
+        indent=2,
+    )
 
 print(f"Success: add-on bundle v{version} written to dist-anki/addon-template ({len(media_files)} media files).")

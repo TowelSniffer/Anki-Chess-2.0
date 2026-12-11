@@ -102,6 +102,7 @@ export class GameStore {
   #getPgn: () => string;
   #getBoardMode: () => BoardModes;
   #getChapterIdx: () => number;
+  #getCardKey: () => number;
   #getConfig: () => UserConfigOpts;
 
   #storage: GameStorage;
@@ -112,12 +113,14 @@ export class GameStore {
     getChapterIdx: () => number,
     getConfig: () => UserConfigOpts,
     getPersist: () => boolean,
+    getCardKey: () => number,
     engineStore: EngineStore,
     timerStore: TimerStore,
   ) {
     this.#getPgn = getPgn;
     this.#getBoardMode = getBoardMode;
     this.#getChapterIdx = getChapterIdx;
+    this.#getCardKey = getCardKey;
     this.#getConfig = getConfig;
 
     this.engineStore = engineStore;
@@ -176,6 +179,7 @@ export class GameStore {
     let trackedPgn = this.#getPgn();
     let trackedMode = this.boardMode;
     let trackedChapterIdx = this.#getChapterIdx();
+    let trackedCardKey = this.#getCardKey();
 
     console.log(trackedChapterIdx);
 
@@ -183,8 +187,12 @@ export class GameStore {
       const newPGN = this.#getPgn();
       const newMode = this.boardMode;
       const newChapterIdx = this.#getChapterIdx();
+      const newCardKey = this.#getCardKey();
 
-      const pgnChanged = newPGN !== trackedPgn;
+      // A new card in review reloads from the note's PGN like a new note would, even when it
+      // shows the same PGN and chapter (a sibling card: Card 1, Card 2... of one note)
+      const cardChanged = newCardKey !== trackedCardKey;
+      const pgnChanged = newPGN !== trackedPgn || cardChanged;
       const modeChanged = newMode !== trackedMode;
       const chapterIdxChanged = newChapterIdx !== trackedChapterIdx  && this.playlistCache.length > 0;
 
@@ -193,6 +201,7 @@ export class GameStore {
       trackedPgn = newPGN;
       trackedMode = newMode;
       trackedChapterIdx = newChapterIdx;
+      trackedCardKey = newCardKey;
 
       // A new card from the same note (cloze sibling) that also changes mode, or lands in a
       // non-Viewer mode, needs a full fresh load: mode setup, cleared storage, start position.

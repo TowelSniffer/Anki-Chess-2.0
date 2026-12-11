@@ -128,14 +128,21 @@
   });
 
   // --- Handlers ---
-  function updateBaselineStructure(action: string, name?: string) {
+  function updateBaselineStructure(
+    action: string,
+    name?: string,
+    model: { isCloze?: boolean; cardName?: string } = {},
+  ) {
     let baseline = JSON.parse(initialPayloadJSON);
 
     switch (action) {
       case 'addModel':
         baseline.push({
           modelName: name,
-          cards: [{ cardName: 'Card 1', config: structuredClone(defaultConfig) }],
+          isCloze: !!model.isCloze,
+          cards: [
+            { cardName: model.cardName ?? STANDARD_TEMPLATE_NAME, config: structuredClone(defaultConfig) },
+          ],
         });
         break;
       case 'addCard':
@@ -159,28 +166,63 @@
     initialPayloadJSON = JSON.stringify(baseline);
   }
 
-  async function handleNewModel() {
-    const name = prompt('Enter new Note Type name:');
-    if (name) {
-      const w = window as any;
-      if (typeof w.pycmd !== 'undefined') {
-        const payload = JSON.stringify({
-          modelName: name,
-          frontHtml: generateFrontHtml(defaultConfig),
-          backHtml: backTemplate,
-          css: defaultCss,
-        });
-        w.pycmd(`chessRs:createNoteType:${payload}`);
-      }
+  // Template names the add-on gives new note types (models.py), which card settings are saved by
+  const STANDARD_TEMPLATE_NAME = 'Card 1';
+  const CLOZE_TEMPLATE_NAME = 'Cloze Template';
 
-      updateBaselineStructure('addModel', name);
+  // --- New note type dialog ---
+  let newModelOpen = $state(false);
+  let newModelName = $state('');
+  let newModelCloze = $state(false);
 
+  /** Puts the cursor in the dialog's first text box when it opens */
+  function focusFirstInput(node: HTMLElement) {
+    node.querySelector('input')?.focus();
+  }
+
+  function handleNewModel() {
+    newModelName = '';
+    newModelCloze = false;
+    newModelOpen = true;
+  }
+
+  function createNewModel() {
+    const name = newModelName.trim();
+    if (!name) return;
+    if (models.some((m: any) => m.modelName === name)) {
+      alert(`A note type called "${name}" already exists.`);
+      return;
+    }
+    const isCloze = newModelCloze;
+    newModelOpen = false;
+
+    const addToList = () => {
+      const cardName = isCloze ? CLOZE_TEMPLATE_NAME : STANDARD_TEMPLATE_NAME;
+      updateBaselineStructure('addModel', name, { isCloze, cardName });
       models.push({
         modelName: name,
-        cards: [{ cardName: 'Card 1', config: structuredClone(defaultConfig) }],
+        isCloze,
+        cards: [{ cardName, config: structuredClone(defaultConfig) }],
       });
       switchCard(models.length - 1, 0);
+    };
+
+    const w = window as any;
+    if (typeof w.pycmd === 'undefined') {
+      addToList(); // dev server: no Anki to create it in
+      return;
     }
+    const payload = JSON.stringify({
+      modelName: name,
+      isCloze,
+      frontHtml: generateFrontHtml(defaultConfig),
+      backHtml: backTemplate,
+      css: defaultCss,
+    });
+    // The add-on answers true once the note type exists (it shows its own error otherwise)
+    w.pycmd(`chessRs:createNoteType:${payload}`, (created: unknown) => {
+      if (created === true) addToList();
+    });
   }
 
   async function handleNewCard() {
@@ -334,8 +376,14 @@
               options={cardOptions}
               width="200px"
             />
-            <button class="icon-action" onclick={handleNewCard} title="New Card Side"
-              ><IconAdd /></button
+            <!-- A cloze note type has a single template: Anki makes its cards from the cloze numbers -->
+            <button
+              class="icon-action"
+              onclick={handleNewCard}
+              disabled={!!activeModel?.isCloze}
+              title={activeModel?.isCloze
+                ? 'Cloze note types have one card template (cards come from cloze numbers)'
+                : 'New Card Side'}><IconAdd /></button
             >
             <button
               class="icon-action danger"
@@ -470,8 +518,124 @@
   </div>
 </div>
 
+
+{#if newModelOpen}
+  <div class="new-model-backdrop" onclick={() => (newModelOpen = false)} role="presentation">
+    <!-- svelte-ignore a11y_click_events_have_key_events (only stops clicks reaching the backdrop) -->
+    <div
+      class="new-model-dialog"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') createNewModel();
+        if (e.key === 'Escape') newModelOpen = false;
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="New Note Type"
+      tabindex="-1"
+      use:focusFirstInput
+    >
+      <h3>New Note Type</h3>
+      <CustomInputs
+        type="text"
+        label="Name"
+        value={newModelName}
+        onChange={(v) => (newModelName = v)}
+      />
+      <CustomInputs
+        type="toggle"
+        label="Cloze"
+        value={newModelCloze}
+        onChange={(v) => (newModelCloze = v)}
+      />
+      <p class="new-model-hint">
+        {newModelCloze
+          ? 'One note makes a card for each chapter marked as a flashcard.'
+          : 'One note makes one card.'}
+      </p>
+      <div class="new-model-actions">
+        <button class="btn-cancel" onclick={() => (newModelOpen = false)}>Cancel</button>
+        <button class="btn-create" onclick={createNewModel} disabled={!newModelName.trim()}>
+          Create
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style lang="scss">
   @use '$scss/_components/_settings-layout.scss';
+
+  .new-model-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 99999;
+  }
+
+  .new-model-dialog {
+    background: var(--surface-primary);
+    color: var(--text-primary);
+    border: var(--border-thin);
+    border-radius: 8px;
+    width: 320px;
+    max-width: 90vw;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    outline: none;
+
+    h3 {
+      margin: 0;
+      font-size: 1.1rem;
+    }
+
+    :global(.control-item) {
+      justify-content: space-between;
+    }
+  }
+
+  .new-model-hint {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+
+  .new-model-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+
+    button {
+      all: unset;
+      padding: 0.4rem 1rem;
+      border-radius: 4px;
+      border: var(--border-thin);
+      cursor: pointer;
+      font-size: 0.9rem;
+
+      &:hover:not(:disabled) {
+        background: var(--surface-hover);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+
+    .btn-create {
+      background: var(--status-pass);
+      color: var(--surface-primary);
+      font-weight: 600;
+    }
+  }
 
   .header-bar {
     .selectors {

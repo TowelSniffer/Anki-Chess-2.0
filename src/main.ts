@@ -84,6 +84,12 @@ const mountApp = () => {
       : (ankiMarker.getAttribute('data-boardMode') as BoardModes);
   const userTextFromAnki = import.meta.env.DEV ? devText : (textDiv?.innerHTML ?? '');
 
+  // Every question shown is a new card to play, even when nothing above differs from the last
+  // one: sibling cards of a note (Card 1, Card 2...) share the PGN and the chapter. The answer
+  // side re-runs this script for the same card, so it keeps the key.
+  if (!isAnswerSide) (window as any).__CHESS_CARD_KEY__ = ((window as any).__CHESS_CARD_KEY__ ?? 0) + 1;
+  const cardKey: number = (window as any).__CHESS_CARD_KEY__ ?? 1;
+
   // Fetch or construct the permanent, body-anchored persistent wrapper
   let persistentRoot = document.getElementById('chessRs-persistent-root');
 
@@ -100,10 +106,19 @@ const mountApp = () => {
         boardMode: boardMode,
         userText: userTextFromAnki,
         chapterIdx: chapterIdx,
+        cardKey,
       },
     });
   } else {
     // SMOOTH TRANSITION: Application already exists; push changes down reactive lanes
+
+    // Another card template (or note type) has its own settings: read them before reloading.
+    // This goes through the running app: Anki re-runs this script for every card, so the
+    // stores imported here are fresh copies, not the ones the app is using.
+    const cardId = `${window.CARD_CONFIG?.modelName ?? ''}_${window.CARD_CONFIG?.cardName ?? ''}`;
+    if (!isAnswerSide && cardId !== (window as any).__CHESS_LAST_CARD_ID__) {
+      (window as any).refreshUserConfig?.();
+    }
     if ((window as any).updateChapterIdx) {
       (window as any).chapterIdx = chapterIdx;
       (window as any).updateChapterIdx(chapterIdx);
@@ -113,7 +128,11 @@ const mountApp = () => {
     }
     if (window.updateChessMode) window.updateChessMode(boardMode);
     if ((window as any).updateUserText) (window as any).updateUserText(userTextFromAnki);
+    // Last, so the reload it triggers sees all of the above
+    if ((window as any).updateCardKey) (window as any).updateCardKey(cardKey);
   }
+  (window as any).__CHESS_LAST_CARD_ID__ =
+    `${window.CARD_CONFIG?.modelName ?? ''}_${window.CARD_CONFIG?.cardName ?? ''}`;
 
   // Safety net: Anki desktop sets the new body class (card1, card2...) in its onUpdateHook,
   // i.e. after this script has run. Re-resolve once it has, in case the DOM ordinal was missing.

@@ -23,6 +23,7 @@
     boardMode: initialBoardMode,
     userText: initialUserText,
     chapterIdx: initialChapterIdx = 0,
+    cardKey: initialCardKey = 0,
     isEditor = false,
   } = $props();
 
@@ -41,6 +42,9 @@
   let rawPgn = $state(initialRawPgn);
   // svelte-ignore state_referenced_locally
   let chapterIdx = $state(initialChapterIdx);
+  // Changes for each new card shown in review (see main.ts)
+  // svelte-ignore state_referenced_locally
+  let cardKey = $state(initialCardKey);
 
   if (userConfig.opts.webInspector) eruda.init();
 
@@ -75,11 +79,20 @@
       if (chapterIdx !== newIdx) chapterIdx = newIdx;
     };
 
+    (window as any).updateCardKey = (newKey: number) => {
+      if (cardKey !== newKey) cardKey = newKey;
+    };
+
+    // Re-reads the card's settings (window.USER_CONFIG) into this app's config store
+    (window as any).refreshUserConfig = () => userConfig.refresh();
+
     return () => {
       delete (window as any).updateChessMode;
       delete (window as any).updateRawPgn;
       delete (window as any).updateUserText;
       delete (window as any).updateChapterIdx;
+      delete (window as any).updateCardKey;
+      delete (window as any).refreshUserConfig;
     };
   });
 
@@ -130,7 +143,7 @@
 
 <HelpWrapper bind:isHelpOpen />
 
-<GameProvider {rawPgn} {boardMode} {chapterIdx}>
+<GameProvider {rawPgn} {boardMode} {chapterIdx} {cardKey}>
   {#if userConfig.opts.shortcuts}
     <ShortcutManager
       onToggleHelp={toggleHelp}

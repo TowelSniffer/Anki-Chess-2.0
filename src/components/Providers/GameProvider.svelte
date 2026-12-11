@@ -16,6 +16,7 @@
     rawPgn,
     boardMode,
     chapterIdx = 0,
+    cardKey = 0,
     configOverride = null,
     persist = true,
     children,
@@ -23,6 +24,8 @@
     rawPgn: string;
     boardMode: BoardModes; // Or your BoardModes type
     chapterIdx?: number;
+    /** Changes for each new card shown in review, so a card identical to the last reloads */
+    cardKey?: number;
     configOverride?: Partial<UserConfigOpts> | null;
     persist?: boolean;
     children: any;
@@ -70,6 +73,7 @@
     () => chapterIdx,
     () => config,
     () => persist,
+    () => cardKey,
     engineStore,
     timerStore,
   );
