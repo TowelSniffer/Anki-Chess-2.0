@@ -9,17 +9,23 @@
   - Puzzle mode: Solve a tactic defined by a PGN.
   - Study mode: Play both sides of a given PGN.
   - play FEN position vs AI.
-- A [Companion Addon](https://ankiweb.net/shared/info/1300975327) to streamline updating and managing configurations
+- A [Companion Addon](https://ankiweb.net/shared/info/1300975327) that installs and updates the template, and adds editing and configuration tools
 
 ![Demo Gif](./Gifs/demo.gif)
 
 # installation
 
-download the apkg in [releases](https://github.com/TowelSniffer/Anki-Chess-2.0/releases) and import to anki. 
+**With the [Companion Addon](https://ankiweb.net/shared/info/1300975327) (recommended):** install it from AnkiWeb with code `1300975327` and restart Anki. The add-on includes the template and installs it for you.
+
+**Without the add-on:** download the apkg in [releases](https://github.com/TowelSniffer/Anki-Chess-2.0/releases) and import to anki.
+
+Either way the template's files sync to AnkiDroid / AnkiMobile, which don't need the add-on.
 
 ## Updating 
 
-Can be handled automatically via the [Companion Addon](https://ankiweb.net/shared/info/1300975327). Otherwise watch for new releases if you want to manage this yourself. 
+**With the add-on:** the template ships inside the add-on, so it updates whenever Anki updates the add-on from AnkiWeb (Tools > Add-ons > Check for Updates). Nothing else to do.
+
+**Without the add-on:** watch for new releases and import the new apkg.
 
 
 ## Help
@@ -65,5 +71,8 @@ npm run build:anki-media
 ```
 
 
-files generated in 'dist-anki'
+files generated in 'dist-anki':
+
+- `chessRs.apkg`: the template for users without the add-on
+- `addon-template/`: the template for the companion add-on, which copies it in when it is built (see the add-on's README)
 

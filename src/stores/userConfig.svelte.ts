@@ -2,6 +2,7 @@ import type { UserConfigOpts } from '$Types/UserConfig';
 import defaultConfig from '$anki/default_config.json';
 import { generateFrontHtml } from '$anki/ankiConnect';
 import { copyToClipboard } from '$utils/toolkit/copyToClipboard';
+import { isAddonBridgeCompatible, REQUIRED_BRIDGE_VERSION } from '$utils/toolkit/addonBridge';
 
 export class UserConfig {
   opts = $state<UserConfigOpts>(this.#readConfigFromWindow());
@@ -141,6 +142,13 @@ export class UserConfig {
 
       await new Promise((r) => setTimeout(r, 50));
       if (w.ANKI_CHESS_ADDON_INSTALLED === true) {
+        if (!isAddonBridgeCompatible()) {
+          // Add-on features would send messages it doesn't understand: leave them off
+          console.warn(
+            `AnkiChess: the companion add-on is older than this template needs (bridge v${REQUIRED_BRIDGE_VERSION}). Update it from Tools > Add-ons.`,
+          );
+          return;
+        }
         this.hasAddon = true;
         // The editor window already loads these as its config
         if (!w.__ANKI_DECKS__) this.#applySavedEnginePrefs();

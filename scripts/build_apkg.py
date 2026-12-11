@@ -5,7 +5,7 @@
 import genanki
 import os
 import json
-import zipfile
+import shutil
 
 # define the Unique Model (Note Type)
 # a unique ID once for the Model and Deck to preserve scheduling if we update later.
@@ -103,24 +103,21 @@ apkg_path = os.path.join(os.path.dirname(__file__), '../dist-anki/chessRs.apkg')
 package.write_to_file(apkg_path)
 print(f"Success: {os.path.basename(apkg_path)} created.")
 
-# --- EXPORT RELEASE ZIPs (For Companion Add-on) ---
-main_zip_path = os.path.join(os.path.dirname(__file__), '../dist-anki/chessRs-release.zip')
-sf_zip_path = os.path.join(os.path.dirname(__file__), f'../dist-anki/stockfish-v{stockfish_version}.zip')
+# --- EXPORT ADD-ON BUNDLE ---
+# The companion add-on ships the template inside itself, so the two are always updated together.
+# Its scripts/build.sh copies this folder into the add-on as anki_downloader/template/.
+bundle_dir = os.path.join(os.path.dirname(__file__), '../dist-anki/addon-template')
+shutil.rmtree(bundle_dir, ignore_errors=True)
+os.makedirs(os.path.join(bundle_dir, 'media'))
 
-with zipfile.ZipFile(main_zip_path, 'w', zipfile.ZIP_DEFLATED) as main_zip, \
-     zipfile.ZipFile(sf_zip_path, 'w', zipfile.ZIP_DEFLATED) as sf_zip:
+for name, content in [('Front.html', final_front), ('Back.html', final_back), ('style.css', final_css)]:
+    with open(os.path.join(bundle_dir, name), 'w', encoding='utf-8') as f:
+        f.write(content)
 
-    # A. Add processed templates to main zip
-    main_zip.writestr("Front.html", final_front)
-    main_zip.writestr("Back.html", final_back)
-    main_zip.writestr("style.css", final_css)
+for file_path in media_files:
+    shutil.copy2(file_path, os.path.join(bundle_dir, 'media', os.path.basename(file_path)))
 
-    # B. Split media files
-    for file_path in media_files:
-        arcname = os.path.basename(file_path)
-        if 'stockfish' in arcname.lower():
-            sf_zip.write(file_path, arcname)
-        else:
-            main_zip.write(file_path, arcname)
+with open(os.path.join(bundle_dir, 'version.json'), 'w', encoding='utf-8') as f:
+    json.dump({'version': version, 'stockfish_version': stockfish_version}, f, indent=2)
 
-print(f"Success: {os.path.basename(main_zip_path)} and {os.path.basename(sf_zip_path)} created.")
+print(f"Success: add-on bundle v{version} written to dist-anki/addon-template ({len(media_files)} media files).")

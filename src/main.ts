@@ -7,6 +7,7 @@ import HelpWrapper from '$components/HelpWrapper.svelte';
 import '$scss/app.scss';
 import { devPgn, devBoardMode, devText } from '$utils/configs/defaults';
 import { getPgnTagValue } from '$features/pgn/pgnParsing';
+import { isAddonBridgeCompatible } from '$utils/toolkit/addonBridge';
 
 const mountApp = () => {
   // Locate Anki's card markers for data harvesting
@@ -19,8 +20,19 @@ const mountApp = () => {
     return;
   }
 
+  // Add-on windows (settings, PGN editor) can't work if this template was installed by a newer
+  // add-on than the one running here (e.g. synced from another computer)
+  const dataMode = ankiMarker.getAttribute('data-mode');
+  if (dataMode && !isAddonBridgeCompatible()) {
+    ankiMarker.textContent =
+      'This AnkiChess template is newer than the AnkiChess add-on on this computer. ' +
+      'Update the add-on from Tools > Add-ons > Check for Updates, then restart Anki.';
+    ankiMarker.style.padding = '2rem';
+    return;
+  }
+
   // Check if we are in the Python Addon Settings Webview
-  if (ankiMarker.getAttribute('data-mode') === 'addon-settings') {
+  if (dataMode === 'addon-settings') {
     mount(TemplateConfig, { target: ankiMarker });
     return;
   }

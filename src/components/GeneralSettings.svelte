@@ -314,17 +314,6 @@
         <div class="settings-group">
           <h3 class="section-title">General Settings</h3>
           <SettingRow
-            label="Auto Update Interval (Days)"
-            desc="Auto update interval for the Note templates."
-          >
-            <CustomInputs
-              type="number"
-              value={config.auto_update_days}
-              onChange={(v) => (config.auto_update_days = v)}
-            />
-          </SettingRow>
-
-          <SettingRow
             label="Blacklisted Note Types"
             desc="Blacklist to prevent the addon from auto configuring specific note types."
           >
