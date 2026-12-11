@@ -1,33 +1,45 @@
 import type { Color as CgColor, Key } from '@lichess-org/chessground/types';
 import type { Api } from '@lichess-org/chessground/api';
+import type { DragCurrent } from '@lichess-org/chessground/drag';
 import type { Square, Move, Color } from 'chess.js';
 import type {
   CustomPgnGame,
   CustomPgnMove,
+  CustomShape,
+  DrawTypes,
   PgnPath,
   BoardModes,
   PuzzleScored,
 } from '$Types/ChessStructs';
-import type { MirrorState } from '$features/pgn/mirror';
 
-import type { EngineStore } from './engineStore.svelte';
+import type { EngineStore, AnalysisScore, EnginePosition } from './engineStore.svelte';
 import type { TimerStore } from '$stores/timerStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
+import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, setPgnTag, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
 
 import { Chess, DEFAULT_POSITION } from 'chess.js';
 import { Chessground } from '@lichess-org/chessground';
 import { untrack } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 
-import { GameStorage } from '$utils/GameStorage';
+import { mirrorPGN, assignMirrorState } from '$features/pgn/mirror';
+import { GameStorage } from './GameStorage';
 import { getCgConfig } from '$features/board/cgInstance';
-import { assignMirrorState } from '$features/pgn/mirror';
+import { buildPgn, buildMovePgn, buildPositionPgn } from '$features/pgn/buildPgn';
 import { augmentPgnTree, addMoveToPgn } from '$features/pgn/augmentPgn';
 import { playAiMove } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
+import { updateBoard } from '$features/board/boardAnimation';
 import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
-import { getSystemShapes, blunderNags, parseCal, parseCsl } from '$features/board/arrows';
+import { blunderNags } from '$features/pgn/nags';
+import { getSystemShapes, parseCal, parseCsl, type PgnShapes } from '$features/board/arrows';
 import { playSound } from '$features/audio/audio';
-import { parsePGN, mirrorPGN } from '$features/pgn/pgnParsing';
+import { parsePGN, classifyMove, getPgnTagValue } from '$features/pgn/pgnParsing';
+import {
+  setTrackedTimeout,
+  clearTrackedTimeout,
+  destroyTimeouts,
+} from '$utils/toolkit/whiteElephantDraw';
 
 export class GameStore {
   /*
@@ -40,44 +52,64 @@ export class GameStore {
 
   // --- Trackers ---
   lastSelected: Key | undefined = undefined;
+  cgDrag: DragCurrent | undefined = undefined;
+  // Square selected on pointer down, logged synchronously in ChessgroundBoard.svelte
+  cgSelected: Key | undefined = undefined;
   animationTimeout: number | null = null;
-  #activeTimeouts = new Set<ReturnType<typeof setTimeout>>();
 
   // --- Board State ---
   cg?: Api;
+  lockBoard: (() => void) | null = null;
 
   // --- State variables ---
 
+  playlistCache = $state.raw<PlaylistItem[]>([]);
+  /** Cloze numbers the note had when it was loaded: any missing at save are cards to delete */
+  loadedCardOrds: number[] = [];
+  /** Highest cloze number this note has used; new cards are numbered above it (see assignCardOrds) */
+  cardOrdHighWater = 0;
+  #firstLoadDone = false;
+  /** True when the editor is creating/editing a Cloze note (set by the export panel) */
+  isClozeNote = false;
+  /** The chapter that was open before the current one, for switchToPreviousChapter */
+  #previousChapterId: string | null = null;
+  activeGameIndex = $state(0);
   rootGame = $state<CustomPgnGame | undefined>(undefined);
-  startFen = $state(DEFAULT_POSITION);
   // Core tracker for board and PGN updates
   pgnPath: PgnPath;
+  puzzleScore: PuzzleScored;
   errorCount = $state(0);
   // Call PromotePopup
   pendingPromotion = $state<{ from: Square; to: Square } | null>(null);
   parseError = $state<string | null>(null);
-  hasMadeMistake: boolean = $state(false);
+  hasMadeMistake: boolean = false;
   wrongMove = $state<{ from: Square; to: Square } | null>(null);
+  activeContextMenu = $state<{ path: PgnPath; x: number; y: number } | null>(null);
 
   // --- Private State ---
-  #flipBoolean: boolean; // Board orientation
-  #storedScore: PuzzleScored | null = null;
-  #mirrorState: MirrorState = 'original';
-  #overridePgn: string | null = null;
+  #abortTreeBuild = false;
+  #orientationOverride = $state(false);
+  // PGN editor only: the side the open chapter is shown from. A chapter first opens facing
+  // the side to move at the position it opens on; after that it keeps whatever it was last
+  // showing (manual flips included), remembered per chapter.
+  #editorOrientation = $state<CgColor>('white');
+  #chapterOrientations = new Map<string, CgColor>();
+  #viewOnly = $state(false);
   #trackedPathKey: string | undefined;
-  #moveMap = new Map<string, CustomPgnMove>();
-  #moveDebounce = $state<ReturnType<typeof setTimeout> | null>(null);
+  /** Set when the tree changed under the board: the next board update redraws from the FEN */
+  #snapBoard = false;
+  #moveMap = new SvelteMap<string, CustomPgnMove>();
   #getPgn: () => string;
   #getBoardMode: () => BoardModes;
+  #getChapterIdx: () => number;
   #getConfig: () => UserConfigOpts;
-  #pendingInitScripts = $state(false); // Track new CG instance and PGN fully Parsed
 
-  #orientBool: boolean; // Track randomOrientation boolean
   #storage: GameStorage;
 
   constructor(
     getPgn: () => string,
     getBoardMode: () => BoardModes,
+    getChapterIdx: () => number,
     getConfig: () => UserConfigOpts,
     getPersist: () => boolean,
     engineStore: EngineStore,
@@ -85,139 +117,193 @@ export class GameStore {
   ) {
     this.#getPgn = getPgn;
     this.#getBoardMode = getBoardMode;
+    this.#getChapterIdx = getChapterIdx;
     this.#getConfig = getConfig;
 
-    this.#storage = new GameStorage(getPersist());
     this.engineStore = engineStore;
     this.timerStore = timerStore;
 
-    let storedPath: PgnPath = [];
-    if (this.config.storePgnPath) {
-      const storedPathStr = this.#storage.get('chess_pgnPath');
-      // Map over the string array and convert numeric strings to actual numbers
-      storedPath = storedPathStr
-        ? (storedPathStr
-            .split(',')
-            .map((step) => (isNaN(Number(step)) ? step : Number(step))) as PgnPath)
-        : [];
-    }
-    const pgnPath = storedPath ?? [];
-    this.pgnPath = $state(pgnPath);
+    // --- Stored States ---
+    this.#storage = new GameStorage(getPersist());
+    if (this.boardMode !== 'Viewer') this.#storage.clearGame();
+    const initialPath = this.#storage.storedPath;
+    this.pgnPath = $state(initialPath);
+    this.#trackedPathKey = this.currentPathKey;
+    this.puzzleScore = $state<PuzzleScored | null>(this.#storage.puzzleScore);
 
-    this.#flipBoolean = $state(false);
-    this.#orientBool = $state(false);
+    this.#setBoardMode(getBoardMode());
 
-    let rawPGN = this.#getPgn();
-    //
+    (window as any).switchChapter = (index: number) => this.setActiveGame(index);
+    (window as any).deletePgn = (index: number = this.activeGameIndex) => this.deletePlaylistItem(index);
+    (window as any).saveCurPgn = () => this.#saveCurrentToCache();
 
-    this.#setBoardMode(this.boardMode);
-    this.#loadNewGame(rawPGN);
+    (window as any).insertNextPgn = (pgnText: string) => {
+      let newItems = parseMultiPgn(pgnText, FLASHCARD_SECTION);
+      if (newItems.length === 0) return;
+
+      // By default the new chapter goes right after the current one, in the section its
+      // copied tags give it
+      let insertIndex = this.activeGameIndex + 1;
+
+      // On a Cloze note a chapter made from a position is a new card, whatever section the
+      // chapter it was made from is in. It joins the end of the existing cards, so it doesn't
+      // push in ahead of them.
+      if (this.isClozeNote) {
+        newItems = newItems.map((item) => ({
+          ...item,
+          section: FLASHCARD_SECTION,
+          pgn: setPgnTag(item.pgn, 'StudyName', FLASHCARD_SECTION),
+        }));
+        const lastCardIdx = this.playlistCache.findLastIndex((x) => x.section === FLASHCARD_SECTION);
+        if (lastCardIdx !== -1) insertIndex = lastCardIdx + 1;
+      }
+
+      this.#insertChapters(newItems, insertIndex);
+    };
+
+    (window as any).addNewChapter = (pgnText: string) => {
+      const newItems = parseMultiPgn(pgnText, 'User Imports');
+      if (newItems.length > 0) {
+        newItems.forEach(item => this.addPlaylistItem(item, false));
+        this.setActiveGame(this.playlistCache.length - 1);
+      }
+    };
+
     $effect(() => {
-      $inspect(this.viewOnly);
+      $inspect(this.pgnPath);
     });
 
+    let trackedPgn = this.#getPgn();
+    let trackedMode = this.boardMode;
+    let trackedChapterIdx = this.#getChapterIdx();
+
+    console.log(trackedChapterIdx);
+
     $effect(() => {
-      // Handle new rawPGN (paste PGN)
       const newPGN = this.#getPgn();
-      if (newPGN === rawPGN) return;
-      rawPGN = newPGN;
-      this.timerStore.reset();
-      this.#storage.clearGame();
-      this.#resetGameState();
-      this.rootGame = undefined;
-      this.#moveMap.clear();
-      untrack(() => {
-        this.#loadNewGame(rawPGN);
-      });
-    });
+      const newMode = this.boardMode;
+      const newChapterIdx = this.#getChapterIdx();
 
-    let modeTrack = this.boardMode;
-    $effect(() => {
-      // Handle boardMode changes (Dev menu)
-      const boardMode = this.boardMode;
-      if (boardMode === modeTrack) return;
-      modeTrack = boardMode;
+      const pgnChanged = newPGN !== trackedPgn;
+      const modeChanged = newMode !== trackedMode;
+      const chapterIdxChanged = newChapterIdx !== trackedChapterIdx  && this.playlistCache.length > 0;
 
-      untrack(() => {
-        this.#setBoardMode(this.boardMode);
-      });
+      if (!pgnChanged && !modeChanged && !chapterIdxChanged) return;
 
-      const reloadCheck = /^Puzzle|Study$/.test(boardMode) && this.config.mirror;
-      if (reloadCheck) {
-        untrack(() => {
-          this.#loadNewGame(rawPGN);
-        });
-      }
-      this.customAnimation({ preFen: this.fen, animate: false });
-    });
+      trackedPgn = newPGN;
+      trackedMode = newMode;
+      trackedChapterIdx = newChapterIdx;
 
-    $effect(() => {
-      if (!this.#pendingInitScripts) return;
+      // A new card from the same note (cloze sibling) that also changes mode, or lands in a
+      // non-Viewer mode, needs a full fresh load: mode setup, cleared storage, start position.
+      const freshChapter = chapterIdxChanged && (modeChanged || newMode !== 'Viewer');
 
-      // Wait until we have a parsed game, a mounted board, and scripts pending
-      if (this.cg && this.rootGame) {
-        untrack(() => {
+      if (pgnChanged || modeChanged || freshChapter) {
+        console.log('pgnChanged, modeChanged');
+        this.#resetGameState();
+
+        const reloadCheck =
+          pgnChanged ||
+          freshChapter ||
+          (/^Puzzle|Study$/.test(newMode) && this.getUserConfig.mirror) ||
+          newMode === 'AI';
+
+        if (pgnChanged) this.pgnPath = [];
+        if (reloadCheck) this.#storage.clearGame();
+        this.#setBoardMode(newMode);
+
+        // Multi-PGN Parsing Intercept
+        if (pgnChanged) {
+          this.loadFromRawString(newPGN, newChapterIdx);
+        } else if (freshChapter) {
+          this.#loadChapterFresh(newChapterIdx);
+        } else if (reloadCheck) {
+          const targetItem = this.playlistCache[this.activeGameIndex];
+          if (targetItem) this.#loadNewGame(targetItem.pgn);
           this.#runPostLoadScripts();
-        });
-
-        this.#pendingInitScripts = false; // Reset so it only runs once per load
+        }
+      } else if (chapterIdxChanged) {
+        console.log('chapterIdxChanged');
+        // Same PGN, still in Viewer: switch chapter, keeping edits and navigation paths
+        this.setActiveGame(newChapterIdx);
       }
     });
 
+    // Move effects
     $effect(() => {
-      const path = this.pgnPath;
-      this.#trackedPathKey = path.join(',');
+      if (!this.cg) return;
+      const path = this.currentPathKey;
+      if (path === this.#trackedPathKey) return;
+      if (this.#snapBoard) {
+        // The tracked move is gone (deleted), so updateBoard can't work out a move animation
+        // from it: it would mistake a jump to the first move or the root for a normal step.
+        this.#snapBoard = false;
+        this.customAnimation({ preFen: this.fen, animate: false });
+      } else {
+        updateBoard(this);
+      }
+      this.#trackedPathKey = path;
+
+      const newMove = this.currentMove;
+
+      // Log PgnPath
+      const logPgnPath = this.boardMode !== 'Viewer' && this.getUserConfig.storePgnPath;
+      logPgnPath && this.#storage.set('chess_pgnPath', `${newMove?.pgnPath}`);
+
+      if (this.boardMode === 'Viewer') {
+        if (this.engineStore.enabled) {
+          const enginePos = {
+            fen: this.fen,
+            startFen: this.startFen,
+            uciMoves: this.currentMove?.historyUci ?? '',
+          };
+          this.engineStore.analyse(enginePos);
+        }
+      }
+
+      if (/^(Puzzle|Study)$/.test(this.boardMode)) {
+        const scoreCheck = this.getPuzzleScore;
+        if (scoreCheck && scoreCheck !== this.puzzleScore) {
+          this.puzzleScore = scoreCheck;
+          this.#storage.set('chess_puzzle_score', scoreCheck);
+        }
+        this.errorCount = 0;
+      }
     });
 
     // Set cg config
     $effect(() => {
-      if (!this.cg) return;
-
-      const config = this.boardConfig;
-      this.cg.set(config);
+      this.cg?.set(this.boardConfig);
     });
 
-    let prevViewOnly = this.viewOnly;
-
-    // Handle deselect/viewOnly
+    // Keep the active playlist item's title/section in sync with live tag edits
+    // (e.g. editing ChapterName or StudyName in the tag editor updates the sidebar)
     $effect(() => {
-      const currentViewOnly = this.viewOnly;
-
-      // Only react to changed values
-      if (currentViewOnly === prevViewOnly) return;
-
-      prevViewOnly = currentViewOnly;
-      if (currentViewOnly) {
-        // If we are navigating to end of puzzle/checkmate, we force deselect
-        // any held piece to avoid piece being stuck to mouse.
-        this.cg?.cancelMove();
-      } else {
-        // If we are navigating OUT of checkmate, we force a redraw to
-        // ensure Chessground re-binds its drag event listeners.
-        this.cg?.redrawAll();
-      }
+      const tags = this.rootGame?.tags;
+      if (!tags) return;
+      const getTag = (key: string) => {
+        const val = tags[key];
+        return typeof val === 'string' && val.trim() ? val.trim() : null;
+      };
+      const meta = derivePlaylistMeta(getTag);
+      untrack(() => this.#syncActiveMeta(meta));
     });
 
-    // Store Move History
+    // Engine and line arrows
     $effect(() => {
-      const newMove = this.currentMove;
-      if (!newMove) return;
-
-      // Log PgnPath
-      const logPgnPath = this.boardMode !== 'Viewer' && this.config.storePgnPath;
-      logPgnPath && this.#storage.set('chess_pgnPath', `${newMove.pgnPath}`);
-
-      // Log Ai PGN
-      const aiPgn = newMove.history;
-      const logAiHistory = this.boardMode === 'AI' && aiPgn;
-      logAiHistory && this.#storage.set('chess_aiPgn', `${aiPgn}`);
+      this.cg?.setAutoShapes(this.systemShapes);
+    });
+    // Pgn and User Arrows
+    $effect(() => {
+      this.cg?.setShapes(this.pgnShapes);
     });
 
-    // --- PUZZLE SCORING ---
+    // Set fix viewonly CG bug
+    let viewOnlyTrack = this.viewOnly;
     $effect(() => {
-      const isPuzzleMode = /^(Puzzle|Study)$/.test(this.boardMode);
-      const puzzledScored = this.puzzleScore && isPuzzleMode;
-      if (puzzledScored) this.#storage.set('chess_puzzle_score', this.puzzleScore!.toString());
+      if (this.viewOnly === viewOnlyTrack) return;
+      if (viewOnlyTrack) this.cg?.redrawAll();
+      viewOnlyTrack = this.viewOnly;
     });
   }
 
@@ -225,19 +311,34 @@ export class GameStore {
    * GETTERS
    */
 
-  get config() { return this.#getConfig(); }
+  get boardMode(): BoardModes {
+    return this.#getBoardMode();
+  }
 
-  get boardMode() { return this.#getBoardMode(); }
+  get activePlaylistItem(): PlaylistItem | undefined {
+    return this.playlistCache[this.activeGameIndex];
+  }
+
+  get getUserConfig(): UserConfigOpts {
+    return this.#getConfig();
+  }
+
+  get startFen() {
+    return this.rootGame?.tags?.FEN ?? DEFAULT_POSITION;
+  }
 
   get aiDelayTime() {
-    return this.config.animationTime + 100;
+    return this.getUserConfig.animationTime + 100;
   }
 
   get isPuzzleComplete() {
-    return /^(Puzzle|Study)$/.test(this.boardMode) && !this.hasNext;
+    if (!/^(Puzzle|Study)$/.test(this.boardMode) || !this.currentPathKey) return false;
+    if (!this.hasNext) return true;
+
+    return false;
   }
 
-  get puzzleScore() {
+  get getPuzzleScore() {
     /*
      * We track mistakes and blunders in puzzle and Study mode and Scores Puzzle.
      * Mistakes: wrong moves played; Timer is 0
@@ -246,39 +347,29 @@ export class GameStore {
      * puzzleScores: if strictScoring [ pass, fail ]
      * else  [ perfect, pass, fail ]
      */
-    if (this.#storedScore) return this.#storedScore;
+    if (this.puzzleScore) return this.puzzleScore;
 
     const isPuzzle = /^(Puzzle|Study)$/.test(this.boardMode);
     // We only score once per puzzle
     if (!isPuzzle) return null;
 
-    // We check score on new currentMove
-    const currentMove = this.currentMove;
-
-    // We mark blunder lines as fail if played in Puzzle
-    const isNagBlunder =
-      this.boardMode === 'Puzzle' &&
-      currentMove?.nag?.some((n) => blunderNags.includes(n)) &&
-      currentMove?.turn === this.playerColor[0];
-
     // Any mistake is a fail if strictScoring
     const mistakeCheck = this.hasMadeMistake || this.timerStore.isOutOfTime;
-    const isStrictMistake = this.config.strictScoring && mistakeCheck;
+    const isStrictMistake = this.getUserConfig.strictScoring && mistakeCheck;
 
-    const isHandicapFail = this.errorCount > this.config.handicap;
+    const isHandicapFail = this.errorCount > this.getUserConfig.handicap;
 
-    if (isNagBlunder || isStrictMistake || isHandicapFail) {
+    if (isStrictMistake || isHandicapFail) {
       // if Fail
-      this.#storedScore = 'fail';
       return 'fail';
     } else if (this.isPuzzleComplete) {
       // Grade on puzzle completion
       const isPerfectScore =
-        (this.config.timer || this.config.handicap) && !mistakeCheck && !this.config.strictScoring;
-      this.#storedScore = isPerfectScore ? 'perfect' : 'pass';
+        (this.getUserConfig.timer || this.getUserConfig.handicap) &&
+        !mistakeCheck &&
+        !this.getUserConfig.strictScoring;
       return isPerfectScore ? 'perfect' : 'pass';
     }
-    this.#storedScore = null;
     return null;
   }
 
@@ -294,8 +385,33 @@ export class GameStore {
 
   get trackedMove() {
     // We track moves for undo logic
-    const path = untrack(() => this.#trackedPathKey);
+    const path = this.#trackedPathKey;
     return path ? this.#moveMap.get(path) : null;
+  }
+
+  get correctNextMoves(): Square[] {
+    const nextPathCheck = navigateNextMove(this.pgnPath);
+    const nextMove = this.getMoveByPath(nextPathCheck);
+    if (!nextMove) return [];
+
+    const moves: Square[] = [];
+    const isBlunder = (move: CustomPgnMove) =>
+      move.nag?.some((n) => blunderNags.includes(n) || n === '$6');
+    // Check main line
+    if (!isBlunder(nextMove)) {
+      moves.push(nextMove.from);
+    }
+
+    // Check variations
+    if (this.getUserConfig.acceptVariations && nextMove.variations) {
+      nextMove.variations.forEach((v) => {
+        if (!isBlunder(v[0])) {
+          moves.push(v[0].from);
+        }
+      });
+    }
+
+    return moves;
   }
 
   // depends on cached currentMove
@@ -304,19 +420,13 @@ export class GameStore {
   }
 
   get viewOnly() {
-    return this.isPuzzleComplete || this.isGameOver;
-  }
-
-  get getMoveDebounce() {
-    return !!this.#moveDebounce
+    return this.isPuzzleComplete || this.isCheckmate || this.isStalemate || this.#viewOnly;
   }
 
   get playerColor(): CgColor {
     let color: CgColor = getTurnFromFen(this.startFen) === 'w' ? 'white' : 'black';
-    if (this.#flipBoolean) color = color === 'white' ? 'black' : 'white';
-    if (this.#orientBool && this.#flipBoolean) {
-      color = color === 'white' ? 'white' : 'black';
-    }
+    const invert = this.#storage.flipPgnBool;
+    if (invert) color = color === 'white' ? 'black' : 'white';
 
     return color;
   }
@@ -325,14 +435,41 @@ export class GameStore {
     return this.playerColor === 'white' ? 'black' : 'white';
   }
 
+  get playerName(): string {
+    const playerKey = this.playerColor.charAt(0).toUpperCase() + this.playerColor.slice(1);
+    const playerTag: string = this.rootGame?.tags?.[playerKey] || playerKey;
+
+    const overide = this.getUserConfig.userName && playerTag.toLowerCase() === this.playerColor;
+
+    return overide ? this.getUserConfig.userName : playerTag;
+  }
+
+  get opponentName(): string {
+    if (this.boardMode === 'AI') return this.engineStore?.getEngineName || 'Engine';
+
+    const playerKey = this.opponentColor.charAt(0).toUpperCase() + this.opponentColor.slice(1);
+    const playerTag: string = this.rootGame?.tags?.[playerKey] || playerKey;
+    if (this.boardMode === 'Puzzle')
+      return playerTag.toLowerCase() === this.opponentColor ? 'Puzzle' : playerTag;
+    return playerTag;
+  }
+
   get orientation(): CgColor {
-    const flipPgn = this.#flipBoolean;
-    const randFlip = this.#orientBool;
+    if (window.__EDITOR_PGN__ !== undefined) {
+      const side = this.#editorOrientation;
+      if (!this.#orientationOverride) return side;
+      return side === 'white' ? 'black' : 'white';
+    }
 
     let orientation: CgColor = getTurnFromFen(this.startFen) === 'w' ? 'white' : 'black';
-
-    if (flipPgn) orientation = orientation === 'white' ? 'black' : 'white';
-    if (randFlip) orientation = orientation === 'white' ? 'black' : 'white';
+    const invertArray = [
+      this.#storage.flipPgnBool,
+      this.#storage.orientBool,
+      this.#orientationOverride,
+    ];
+    for (const invert of invertArray) {
+      if (invert) orientation = orientation === 'white' ? 'black' : 'white';
+    }
 
     return orientation;
   }
@@ -349,26 +486,40 @@ export class GameStore {
 
   // The "Raw" Calculation (Always calculates the freshest shapes)
   get systemShapes() {
+    if (!this.cg) return [];
+
     const puzzleMode = /^(Puzzle|Study)$/.test(this.boardMode);
-    if (this.boardMode === 'AI' || (puzzleMode && this.config.disableArrows)) return [];
+    if (this.boardMode === 'AI' || (puzzleMode && this.getUserConfig.disableAltLineArrows))
+      return [];
     const prevMovePath = navigatePrevMove(this.pgnPath);
-    const flipPgn = this.config.flipBoard && this.boardMode === 'Puzzle';
+    const flipPgn = this.getUserConfig.flipPgn && this.boardMode === 'Puzzle';
     const isStartOfPuzzle =
-      puzzleMode && (!this.pgnPath.length || (flipPgn && !prevMovePath.length));
+      puzzleMode &&
+      (!this.pgnPath.length ||
+        (flipPgn && !prevMovePath.length))
     if (isStartOfPuzzle) return [];
     const redrawCachedShapes = this.boardMode === 'Puzzle' && this.turn === this.playerColor[0];
     const pgnPath = redrawCachedShapes ? prevMovePath : this.pgnPath;
     const engineStore = this.engineStore;
     return [
-      // Only spread engine shapes if the engine's eval matches our visual FEN
-      ...(engineStore.enabled && engineStore.evalFen === this.fen ? engineStore.shapes : []),
       ...getSystemShapes(pgnPath, this.#moveMap, this.boardMode),
-      ...parseCal(puzzleMode ? [] : this.currentMove?.commentDiag?.colorArrows),
-      ...parseCsl(puzzleMode ? [] : this.currentMove?.commentDiag?.colorFields),
+      // Only spread engine shapes if the engine's eval matches our visual FEN
+      ...(engineStore.enabled ? engineStore.getShapes(this.fen) : []),
     ];
   }
 
+  get pgnShapes() {
+    if (this.boardMode !== 'Viewer') return [];
+
+    const shapesObject = this.hasPrev ? this.currentMove?.commentDiag : this.rootGame?.gameComment;
+
+    return [...parseCal(shapesObject?.colorArrows), ...parseCsl(shapesObject?.colorFields)];
+  }
+
   get boardConfig() {
+    // GUARD: Don't calculate configuration for a dead board
+    if (!this.cg) return {};
+
     return getCgConfig(this);
   }
 
@@ -379,6 +530,10 @@ export class GameStore {
     return this.#moveMap.has(nextPath.join(','));
   }
 
+  get hasPrev() {
+    return !!this.pgnPath.length;
+  }
+
   get rootMoves() {
     return this.rootGame?.moves;
   }
@@ -387,7 +542,10 @@ export class GameStore {
     return toDests(this.fen);
   }
 
-  // Chess js
+  get isStalemate() {
+    return this.currentMove?.isStalemate ?? false;
+  }
+
   get inCheck() {
     if (!this.currentMove) return this.newChess(this.startFen).inCheck();
     return this.currentMove.isCheck;
@@ -399,10 +557,6 @@ export class GameStore {
 
   get isDraw() {
     return this.currentMove?.isDraw ?? false;
-  }
-
-  get isThreefoldRepetition() {
-    return this.currentMove?.isThreefoldRepetition ?? false;
   }
 
   get isGameOver() {
@@ -420,119 +574,480 @@ export class GameStore {
    * METHODS
    */
 
+    /**
+   * Appends a new item to the cache and optionally switches to it.
+   */
+  addPlaylistItem(item: PlaylistItem, switchToIt = true) {
+    // Because playlistCache is $state.raw, we must reassign the array to trigger reactivity in Svelte 5 UI
+    this.playlistCache = [...this.playlistCache, item];
+
+    if (switchToIt) {
+      this.setActiveGame(this.playlistCache.length - 1);
+    }
+  }
+
+  /**
+   * True when a chapter has no moves. The open chapter is read from the live game tree,
+   * because its cached PGN is only refreshed when it is saved or switched away from.
+   */
+  isChapterBlank(index: number): boolean {
+    const item = this.playlistCache[index];
+    if (!item) return true;
+    if (index === this.activeGameIndex && this.rootGame) return this.rootGame.moves.length === 0;
+    return !pgnHasMoves(item.pgn);
+  }
+
+  /** Indexes of flashcard chapters with no moves: these would become blank cards */
+  get blankCardIndexes(): number[] {
+    return this.playlistCache
+      .map((item, idx) => (item.section === FLASHCARD_SECTION && this.isChapterBlank(idx) ? idx : -1))
+      .filter((idx) => idx !== -1);
+  }
+
+  /**
+   * Adds chapters from pasted text (a FEN, or one or more PGN games) to a sidebar section and
+   * opens the first of them. Flashcards join the end of the existing cards, context chapters
+   * the end of the list. Returns an error message, or null on success.
+   */
+  addChaptersFromText(text: string, section: string): string | null {
+    let pgnText = text.trim();
+    if (!pgnText) return 'Nothing to add.';
+
+    // A bare FEN becomes an empty chapter starting from that position
+    if (!pgnText.includes('[') && /^([pnbrqkPNBRQK1-8]+\/){7}[pnbrqkPNBRQK1-8]+\s+[wb]\b/.test(pgnText)) {
+      try {
+        const fen = this.newChess(pgnText).fen();
+        pgnText = fen === DEFAULT_POSITION ? '*' : `[SetUp "1"]\n[FEN "${fen}"]\n\n*`;
+      } catch {
+        return 'That FEN is not a valid position.';
+      }
+    }
+
+    // The StudyName tag is what places a chapter in its section
+    const newItems = parseMultiPgn(pgnText, section).map((item) => ({
+      ...item,
+      section,
+      pgn: setPgnTag(item.pgn, 'StudyName', section),
+    }));
+    if (newItems.length === 0) return 'No game found in that text.';
+
+    let insertIndex = this.playlistCache.length;
+    if (section === FLASHCARD_SECTION) {
+      const lastCardIdx = this.playlistCache.findLastIndex((x) => x.section === FLASHCARD_SECTION);
+      insertIndex = lastCardIdx + 1;
+    }
+    this.#insertChapters(newItems, insertIndex);
+    return null;
+  }
+
+  /** Splices chapters into the playlist and opens the first of them */
+  #insertChapters(newItems: PlaylistItem[], insertIndex: number) {
+    // Save the open chapter before indexes shift, then keep the index on that same chapter
+    this.#saveCurrentToCache();
+    const updatedCache = [...this.playlistCache];
+    updatedCache.splice(insertIndex, 0, ...newItems);
+    this.playlistCache = updatedCache;
+    if (insertIndex <= this.activeGameIndex) this.activeGameIndex += newItems.length;
+
+    this.setActiveGame(insertIndex);
+  }
+
+  /**
+   * Makes a new chapter from a move in the open chapter and opens it on the position after
+   * that move.
+   *  - includeMove ("Explore move"): the chapter starts one move earlier and has the move as
+   *    its first move, e.g. a puzzle whose first move is played for the user (Flip PGN).
+   *  - otherwise ("Explore position"): an empty chapter starting from the position after it.
+   */
+  addChapterFromMove(move: CustomPgnMove, includeMove: boolean) {
+    if (!this.rootGame) return;
+
+    const pgnText = includeMove
+      ? // buildMovePgn marks its PGN for the editor's own loader; a chapter doesn't need that
+        buildMovePgn(this.rootGame, move).replace(/^\[_Flip "true"\]\n/, '')
+      : this.exportPositionPgn(move.after);
+    if (!pgnText || !(window as any).insertNextPgn) return;
+
+    const chapterCount = this.playlistCache.length;
+    (window as any).insertNextPgn(pgnText);
+    // The new chapter opens at its start. With the move included, go to that move so the board
+    // shows the position after it. The position is set outright, not animated, and the tracked
+    // path is cleared first: when the chapter was made from the very first move, the old and
+    // new paths are both [0], and the board update would otherwise see "no change" and leave
+    // the start position showing.
+    if (includeMove && this.playlistCache.length > chapterCount && this.rootGame.moves.length) {
+      this.#snapBoard = true;
+      this.#trackedPathKey = undefined;
+      this.pgnPath = [0];
+      this.#orientChapter();
+    }
+  }
+
+  /**
+   * Switches to the chapter that was open before the current one. Repeating it flips between
+   * the two, like Alt+Tab.
+   */
+  switchToPreviousChapter() {
+    const idx = this.playlistCache.findIndex((x) => x.id === this.#previousChapterId);
+    if (idx !== -1) this.setActiveGame(idx);
+  }
+
+  /**
+   * Removes an item from the cache by index.
+   */
+  deletePlaylistItem(index: number) {
+    if (index < 0 || index >= this.playlistCache.length) return;
+    if (this.playlistCache.length === 1) return; // Don't delete the last remaining game
+
+    const isDeletingActive = index === this.activeGameIndex;
+
+    // Remove from raw array
+    const updated = [...this.playlistCache];
+    updated.splice(index, 1);
+    this.playlistCache = updated;
+
+    // Adjust active index if necessary
+    if (isDeletingActive) {
+      // Go back to the chapter that was open before this one (e.g. the game a card was made
+      // from), or failing that the neighbouring chapter
+      const previousIdx = updated.findIndex((x) => x.id === this.#previousChapterId);
+      const nextIndex = previousIdx !== -1 ? previousIdx : Math.min(index, updated.length - 1);
+      this.activeGameIndex = -1; // Force reset so setActiveGame doesn't bail early
+      this.setActiveGame(nextIndex);
+    } else if (index < this.activeGameIndex) {
+      this.activeGameIndex--; // Shift index down since an item before it was removed
+    }
+  }
+
+  /**
+   * Reorders items in the playlist using Drag and Drop
+   */
+  reorderPlaylist(fromIdx: number, toIdx: number) {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= this.playlistCache.length ||
+      toIdx >= this.playlistCache.length
+    ) {
+      return;
+    }
+
+    const updated = [...this.playlistCache];
+    const [moved] = updated.splice(fromIdx, 1);
+    updated.splice(toIdx, 0, moved);
+
+    this.playlistCache = updated;
+
+    // Adjust the activeGameIndex smoothly so the UI doesn't lose track of the current game
+    if (this.activeGameIndex === fromIdx) {
+      this.activeGameIndex = toIdx;
+    } else {
+      if (fromIdx < this.activeGameIndex && toIdx >= this.activeGameIndex) {
+        this.activeGameIndex--;
+      } else if (fromIdx > this.activeGameIndex && toIdx <= this.activeGameIndex) {
+        this.activeGameIndex++;
+      }
+    }
+  }
+
+  /**
+   * Replaces the active playlist item with updated title/section.
+   * playlistCache is $state.raw, so the array must be reassigned for the sidebar to react.
+   */
+  #syncActiveMeta(meta: { section: string; title: string }) {
+    const idx = this.activeGameIndex;
+    const item = this.playlistCache[idx];
+    if (!item || (item.title === meta.title && item.section === meta.section)) return;
+
+    const updated = [...this.playlistCache];
+    updated[idx] = { ...item, ...meta };
+    this.playlistCache = updated;
+  }
+
+  /**
+   * Serializes active edits and current navigation path back into the raw cache.
+   */
+  #saveCurrentToCache() {
+    const currentItem = this.playlistCache[this.activeGameIndex];
+    if (!currentItem || !this.rootGame) return;
+
+    // 1. Export any modifications made to the tree back to a PGN string
+    const updatedPgn = this.exportCurrentPgn();
+    if (updatedPgn) {
+      currentItem.pgn = updatedPgn;
+    }
+
+    // 2. Remember the exact move path they were viewing
+    currentItem.curPath = $state.snapshot(this.pgnPath);
+
+    // 3. Optional: Update thumbnail metadata to match their latest position
+    if (this.currentMove) {
+      currentItem.fen = this.fen;
+      const uci = this.currentMove.historyUci?.split(' ').at(-1);
+      if (uci && uci.length >= 4) {
+        currentItem.lastMove = [uci.slice(0, 2), uci.slice(2, 4)];
+      }
+    }
+  }
+
+  /**
+   * Parses a raw multi-game PGN string, populates the cache, and loads index 0
+   */
+  loadFromRawString(rawMultiPgn: string, targetIdx = 0) {
+    const items = parseMultiPgn(rawMultiPgn);
+
+    // Give each flashcard chapter its Anki cloze number. Only a whole-note load does this:
+    // chapters added later are numbered by the editor sidebar. The cloze field fallback is for
+    // the note being edited, so it only applies to the editor's first load.
+    const clozeField = this.#firstLoadDone ? undefined : window.__EDITOR_NOTE__?.clozeField;
+    this.#firstLoadDone = true;
+    const clozeMap = readClozeMap(rawMultiPgn, clozeField);
+    for (const [ord, idx] of clozeMap) {
+      if (items[idx]) items[idx].cardOrd = ord;
+    }
+    this.loadedCardOrds = [...clozeMap.keys()].filter((ord) => items[clozeMap.get(ord)!]);
+    this.cardOrdHighWater = Math.max(0, ...this.loadedCardOrds);
+
+    if (items.length > 0) {
+      this.loadPlaylist(items, targetIdx);
+    } else {
+      // Fallback if parsing completely fails
+      this.#loadNewGame(rawMultiPgn);
+      this.#runPostLoadScripts();
+    }
+  }
+
+  /**
+   * Initializes the store with a new array of playlist items.
+   */
+  loadPlaylist(items: PlaylistItem[], startIndex = 0) {
+    if (!items.length) return;
+
+    this.playlistCache = items;
+    this.#previousChapterId = null;
+    this.#chapterOrientations.clear();
+    this.activeGameIndex = Math.min(Math.max(0, startIndex), items.length - 1);
+
+    const targetItem = this.playlistCache[this.activeGameIndex];
+
+    // Load the initial game without triggering a cache save
+    this.#loadNewGame(targetItem.pgn);
+    if (targetItem.curPath && targetItem.curPath.length > 0) {
+      this.pgnPath = [...targetItem.curPath];
+    }
+    this.#runPostLoadScripts();
+  }
+
+  /**
+   * Loads a chapter from its cached PGN at the start position, for a new card.
+   * Unlike setActiveGame it doesn't serialize the outgoing game (puzzle play may be mirrored/annotated)
+   * or restore a saved navigation path, and it reloads even if the index is already active.
+   */
+  #loadChapterFresh(index: number) {
+    if (index < 0 || index >= this.playlistCache.length) return;
+    this.activeGameIndex = index;
+    this.#loadNewGame(this.playlistCache[index].pgn);
+    this.pgnPath = [];
+    this.#runPostLoadScripts();
+  }
+
+  /**
+   * Switches the active game index, preserving all edits and navigation states.
+   */
+  setActiveGame(index: number) {
+    if (index < 0 || index >= this.playlistCache.length || index === this.activeGameIndex) {
+      return;
+    }
+
+    // 1. Save current state before switching, and remember which chapter is being left
+    this.#saveCurrentToCache();
+    const leaving = this.playlistCache[this.activeGameIndex];
+    if (leaving) {
+      this.#previousChapterId = leaving.id;
+      this.#chapterOrientations.set(leaving.id, this.orientation);
+    }
+
+    // 2. Update index and grab target item
+    this.activeGameIndex = index;
+    const targetItem = this.playlistCache[index];
+
+    // 3. Hydrate target PGN into the active Svelte reactive tree
+    this.#loadNewGame(targetItem.pgn);
+
+    // 4. Restore their previous navigation path (if one was saved)
+    if (targetItem.curPath && targetItem.curPath.length > 0) {
+      // Verify path still exists in the newly loaded map before applying
+      const checkKey = targetItem.curPath.join(',');
+      if (this.#moveMap.has(checkKey) || checkKey === '0') {
+        this.pgnPath = [...targetItem.curPath];
+      } else {
+        this.pgnPath = [];
+      }
+    } else {
+      this.pgnPath = [];
+    }
+
+    // 5. Trigger board animations and engine hooks
+    this.#runPostLoadScripts();
+  }
+
   #setBoardMode(boardMode: BoardModes) {
     // handle config states when setting BoardModes
     this.engineStore.stopAndClear();
     this.timerStore.reset();
-    this.#overridePgn = null; // Reset override on mode change
 
     if (boardMode !== 'Viewer') {
-      // Game state only saved when changing to viewer mode
-      this.#storage.clearGame();
-      this.#resetGameState();
+      this.pgnPath = [];
+      this.#trackedPathKey = this.currentPathKey;
+      this.puzzleScore = null;
     }
 
     if (this.boardMode === 'Viewer') {
-      const storedScore = this.#storage.get('chess_puzzle_score');
-      this.#orientBool = this.#storage.get('chess_randOrientBool') === 'true';
-      this.#flipBoolean = this.#storage.get('chess_flipBoolean') === 'true';
-      this.#storedScore = (storedScore as PuzzleScored) ?? null;
+      if (!this.getUserConfig.storePgnPath) {
+        this.#trackedPathKey = undefined;
+        this.pgnPath = [];
+      }
 
-      const storedMirror = this.#storage.get('chess_mirrorState');
-      if (storedMirror && this.config.mirror) this.#mirrorState = storedMirror as MirrorState;
-
-      // Check for AI PGN override
-      const aiPgn = this.#storage.get('chess_aiPgn');
-      if (aiPgn) this.#overridePgn = aiPgn;
-
-      if (!this.config.storePgnPath) this.pgnPath = [];
-      // Clear storage after 'Viewer' load
-      this.#storage.clearGame();
+      if (window.__EDITOR_PGN__) {
+        // PGN Editor
+        const flipPgnTag = getPgnTagValue(this.#getPgn(), '_Flip');
+        if (flipPgnTag) {
+          this.pgnPath = [0];
+          this.#storage.set('chess_flipPgnBool', 'true');
+        }
+      }
     }
 
     if (/^(Puzzle|Study)$/.test(boardMode)) {
-      this.timerStore.start();
-
-      // Handle Mirror setup
-      if (boardMode === 'Puzzle' && this.config.mirror) {
-        const forcedMirror = typeof window !== 'undefined' ? (window as any).DEV_OVERRIDES?.mirrorState : null;
-        this.#mirrorState = forcedMirror || assignMirrorState();
-        this.#storage.set('chess_mirrorState', `${this.#mirrorState}`);
-      } else {
-        this.#mirrorState = 'original';
-      }
-
-      const shouldFlip = boardMode === 'Puzzle' && this.config.flipBoard;
-      if (shouldFlip) {
-        this.#flipBoolean = true;
-        this.#storage.set('chess_flipBoolean', 'true');
-      } else if (this.#orientBool) {
-        this.#orientBool = false;
-      }
-      if (this.config.randomOrientation) {
-        this.#orientBool = !Math.round(Math.random());
-        this.#storage.set('chess_randOrientBool', this.#orientBool.toString());
-      }
-    } else if (boardMode === 'AI') {
-      this.#orientBool = false;
-      this.#flipBoolean = false;
-      this.#storage.clearGame();
+      const shouldFlip = boardMode === 'Puzzle' && this.getUserConfig.flipPgn;
+      this.#storage.set('chess_flipPgnBool', `${shouldFlip}`);
+      if (this.getUserConfig.randomOrientation)
+        this.#storage.set('chess_randOrientBool', `${!Math.round(Math.random())}`);
     }
-    // Que post-load scripts
-    this.#pendingInitScripts = true;
   }
 
   #loadNewGame(rawPGN: string) {
     // Parse rawPGN with mlieberts parser and augment with custom move information
 
-    this.destroy();
+    const parsedData = parsePGN(rawPGN);
 
-    const PGN = this.#overridePgn || rawPGN;
-
-    const parsedData = parsePGN(PGN);
     const parsedPgn = parsedData.parsedPgn;
+    const parsedFen = parsedPgn?.tags?.FEN ?? DEFAULT_POSITION;
 
     this.parseError = parsedData.error || null;
 
+    // In the editor a manual flip belongs to the chapter it was made on (see #orientChapter)
+    if (window.__EDITOR_PGN__ !== undefined) this.#orientationOverride = false;
+
     // Use the class state mapped in #setBoardMode
-    mirrorPGN(parsedPgn, this.#mirrorState);
+    let mirrorState = 'original';
+    if (this.getUserConfig.mirror && this.boardMode !== 'Viewer') {
+      mirrorState = assignMirrorState(parsedFen);
+      this.#storage.set('chess_mirrorState', `${mirrorState}`);
+    }
+    mirrorPGN(parsedPgn, this.#storage.mirrorState);
 
-    this.rootGame = parsedPgn;
-    this.startFen = this.rootGame.tags?.FEN ?? DEFAULT_POSITION;
+    // --- Restore custom moves from session storage if available ---
+    const storedMovesStr = this.#storage.get('chess_rootMoves');
+    // Only restore moves saved from this same chapter (legacy untagged arrays are accepted as-is)
+    let storedMoves: CustomPgnMove[] | null = null;
+    if (storedMovesStr) {
+      try {
+        const stored = JSON.parse(storedMovesStr);
+        if (Array.isArray(stored)) storedMoves = stored;
+        else if (stored?.chapter === this.activeGameIndex) storedMoves = stored.moves;
+      } catch (e) {
+        console.warn('Failed to parse stored moves', e);
+      }
+    }
+    if (storedMoves) {
+      try {
+        parsedPgn.moves = storedMoves;
+        this.rootGame = parsedPgn;
+        this.#rebuildMoveMap(this.rootGame?.moves);
+        return; // Bypass standard tree augmentation
+      } catch (e) {
+        console.warn('Failed to parse stored moves', e);
+      }
+    }
+    // --------------------------------------------------------------
 
-    // Wrap the tree augmentation in a try/catch to catch Invalid PGN errors
+    // Try/catch to catch Invalid PGN errors
     try {
-      augmentPgnTree(this.rootGame.moves, [], this.newChess(this.startFen), this.#moveMap);
+      // Augment on raw objects with a throwaway native map
+      const tempMap = new Map<string, CustomPgnMove>();
+      const startFen = parsedPgn.tags?.FEN ?? DEFAULT_POSITION;
+      const chess = this.newChess(startFen);
+      augmentPgnTree(parsedPgn.moves, [], chess, tempMap);
+
+      // Assign to rootGame so Svelte deeply proxies the entire tree
+      this.rootGame = parsedPgn;
+
+      // Populate the reactive map with the newly minted proxies
+      this.#moveMap.clear();
+      this.#rebuildMoveMap(this.rootGame?.moves);
     } catch (e) {
       console.warn(e);
       this.parseError =
         e instanceof Error ? e.message : 'An unknown error occurred applying moves.';
 
       // Clear the corrupted moves so the app doesn't lock up or crash
+      this.rootGame ??= { moves: [] };
       this.rootGame.moves = [];
       this.#moveMap.clear();
     }
   }
 
+  /**
+   * Sets which side the just-opened chapter is shown from (PGN editor): the side it was
+   * last showing if it has been open before, otherwise the side to move at the position
+   * it opened on.
+   */
+  #orientChapter() {
+    const id = this.playlistCache[this.activeGameIndex]?.id;
+    const remembered = id ? this.#chapterOrientations.get(id) : undefined;
+    this.#editorOrientation = remembered ?? (this.turn === 'w' ? 'white' : 'black');
+  }
+
   #runPostLoadScripts() {
+    this.#orientChapter();
+    // Load position with no animations
+    this.customAnimation({ preFen: this.fen, animate: false });
+
     // Autorun scripts when new game instance has finished loading
-    const isStartOfFlippedPuzzle = this.boardMode === 'Puzzle' && this.config.flipBoard && this.hasNext
+    if (/^(Puzzle|Study)$/.test(this.boardMode)) {
+      this.timerStore.start();
+      this.timerStore.pause();
+    }
+
+    const isStartOfFlippedPuzzle =
+      this.boardMode === 'Puzzle' && this.getUserConfig.flipPgn && this.hasNext;
     if (isStartOfFlippedPuzzle) {
       // Only play if we are at the very start of the puzzle
       if (!this.currentPathKey) {
-        this.setTrackedTimeout(() => {
-          playAiMove(this, 0);
+        setTrackedTimeout(() => {
+          playAiMove(this, 200);
         }, 200);
+        setTrackedTimeout(() => {
+          this.timerStore.resume();
+        }, this.aiDelayTime);
       }
+    } else if (/^(Puzzle|Study)$/.test(this.boardMode)) {
+      setTrackedTimeout(() => {
+        this.timerStore.resume();
+      }, 200);
     } else if (this.boardMode === 'AI') {
-      this.engineStore.aiInit(this.fen);
+      const enginePos = {
+        fen: this.fen,
+        startFen: this.startFen,
+        uciMoves: this.currentMove?.historyUci || '',
+      };
+      this.engineStore.aiInit(enginePos);
     }
-
-    // Load position with no animations
-    this.customAnimation({ preFen: this.fen, animate: false });
+    // Redraw to fix piece alignment bugs when changing UI elements
+    // FIXME add playwright test here for changing to viewer
     requestAnimationFrame(() => {
-      // Redraw to fix piece alignment bugs when changing UI elements
-      // FIXME add playwright test here for changing to viewer
       this.cg?.redrawAll();
     });
   }
@@ -544,8 +1059,9 @@ export class GameStore {
      * moved and animate that, then with postFen we can change the pawn to
      * promotion choice with timeout
      */
+
     if (this.animationTimeout) {
-      this.clearTrackedTimeout(this.animationTimeout);
+      clearTrackedTimeout(this.animationTimeout);
       this.animationTimeout = null;
     }
     if (animation.preFen) {
@@ -553,58 +1069,149 @@ export class GameStore {
         fen: animation.preFen,
         animation: {
           enabled: animation.animate,
+          duration: this.getUserConfig.animationTime,
         },
       });
+      // re-enable animation
+      if (!animation.animate) {
+        this.cg?.set({
+          animation: {
+            enabled: true,
+            duration: this.getUserConfig.animationTime,
+          },
+        });
+      }
     }
 
     if (animation.postFen) {
-      this.animationTimeout = this.setTrackedTimeout(() => {
+      this.animationTimeout = setTrackedTimeout(() => {
         const isSamePosition = this.fen === animation.postFen;
         if (isSamePosition) {
           this.cg?.set({ fen: animation.postFen });
         }
         this.animationTimeout = null;
-      }, this.config.animationTime);
+      }, this.getUserConfig.animationTime);
     }
   }
 
-  clearError() {
-    this.parseError = null;
+  showHint() {
+    let hintShapes: CustomShape[] = [];
+    const hintSquares = this.correctNextMoves;
+
+    hintSquares.forEach((sq, index) => {
+      hintShapes.push({ orig: sq, brush: index === 0 ? 'green' : 'blue' });
+    });
+
+    // Select the first valid piece
+    if (hintSquares.length && this.cg) {
+      this.cg?.selectSquare(hintSquares[0], true);
+    }
+
+    this.cg?.setShapes([...this.cg?.state.drawable.shapes, ...hintShapes]);
   }
 
   // --- Internal ---
 
   #resetGameState() {
     this.errorCount = 0;
-    this.pgnPath = [];
-    this.lastSelected = undefined;
+    this.cgSelected = undefined;
+    this.cgDrag = undefined;
     this.pendingPromotion = null;
-    this.#storedScore = null;
     this.wrongMove = null;
     this.hasMadeMistake = false;
-    this.#destroyTimeouts();
+    this.#viewOnly = false;
+    this.engineStore.stop();
+    this.engineStore.enabled = false;
+    destroyTimeouts();
   }
 
-  // --- Timeout Management ---
-
-  setTrackedTimeout(callback: () => void, delay: number): ReturnType<typeof setTimeout> {
-    const id = setTimeout(() => {
-      this.#activeTimeouts.delete(id);
-      callback();
-    }, delay);
-    this.#activeTimeouts.add(id);
-    return id; // Return the ID so we can target it specifically
+  // --- Storage Helpers ---
+  saveMovesToStorage() {
+    if (!this.rootGame?.moves) return;
+    // Tag with the chapter so these moves are never restored into a different chapter
+    this.#storage.set(
+      'chess_rootMoves',
+      JSON.stringify({ chapter: this.activeGameIndex, moves: $state.snapshot(this.rootGame!.moves) }),
+    );
   }
 
-  clearTrackedTimeout(id: ReturnType<typeof setTimeout> | null) {
-    if (!id) return;
-    clearTimeout(id);
-    this.#activeTimeouts.delete(id); // Remove it from the cleanup Set
+  #rebuildMoveMap(moves: CustomPgnMove[]) {
+    for (const move of moves) {
+      this.#moveMap.set(move.pgnPath.join(','), move);
+      if (move.variations) {
+        for (const variationLine of move.variations) {
+          this.#rebuildMoveMap(variationLine);
+        }
+      }
+    }
   }
 
-  #destroyTimeouts() {
-    this.#activeTimeouts.forEach(clearTimeout);
-    this.#activeTimeouts.clear();
+  setGameComment(text?: string) {
+    if (!text) {
+      if (this.rootGame?.gameComment?.comment) delete this.rootGame.gameComment.comment; // Erase it
+    } else if (this.rootGame) {
+      this.rootGame.gameComment = {
+        ...(this.rootGame?.gameComment || {}),
+        comment: text,
+      };
+    }
+  }
+
+  setMoveLineComment(path: PgnPath, comment?: string) {
+    const resolved = this.resolvePath(path);
+    if (!resolved) return;
+
+    if (comment === undefined) {
+      delete resolved.container[resolved.index].commentMove;
+    } else {
+      resolved.container[resolved.index].commentMove = comment;
+    }
+  }
+
+  setMoveComment(path: PgnPath, comment?: string) {
+    const resolved = this.resolvePath(path);
+    if (!resolved) return;
+
+    if (comment === undefined) {
+      delete resolved.container[resolved.index].commentAfter;
+    } else {
+      resolved.container[resolved.index].commentAfter = comment;
+    }
+  }
+
+  setMoveNags(path: PgnPath, nags: string[]) {
+    const resolved = this.resolvePath(path);
+    if (!resolved) return;
+
+    resolved.container[resolved.index].nag = nags;
+  }
+
+  /**
+   * Stores the shapes drawn on the board (arrows, highlighted squares) on the current move,
+   * or on the game comment at the start position. Called whenever the user draws or erases,
+   * so the position's shapes always match what is on the board. Like any other edit, this only
+   * reaches the note when it is saved from the PGN editor.
+   */
+  embedDrawnShapes(drawnShapes: PgnShapes) {
+    // Puzzle hints and the like are drawn for the user; only the viewer's shapes are theirs
+    if (this.boardMode !== 'Viewer') return;
+
+    const target = this.hasPrev ? this.currentMove : this.rootGame;
+    if (!target) return;
+    const key = this.hasPrev ? 'commentDiag' : 'gameComment';
+    (target as any)[key] = {
+      ...((target as any)[key] || {}),
+      colorArrows: drawnShapes.colorArrows,
+      colorFields: drawnShapes.colorFields,
+    };
+  }
+
+  openContextMenu(path: PgnPath, x: number, y: number) {
+    this.activeContextMenu = { path, x, y };
+  }
+
+  closeContextMenu() {
+    this.activeContextMenu = null;
   }
 
   // --- Navigation Helpers ---
@@ -621,8 +1228,36 @@ export class GameStore {
     }
   }
 
+  last() {
+    const currentPath = this.getLastMovePath();
+
+    if (currentPath !== this.pgnPath) {
+      this.pgnPath = [...currentPath];
+    }
+  }
+
   reset() {
     this.pgnPath = [];
+    if (this.boardMode !== 'Viewer') {
+      this.timerStore.reset();
+      this.#resetGameState();
+      this.#runPostLoadScripts();
+    }
+  }
+
+  viewSolution() {
+    // Force a fail state so puzzle scoring registers it
+    this.puzzleScore = 'fail';
+    this.timerStore.stop();
+    this.#viewOnly = true;
+
+    const playNext = () => {
+      if (this.isPuzzleComplete || !this.hasNext) return;
+      this.next();
+      setTrackedTimeout(playNext, this.aiDelayTime || 500);
+    };
+
+    playNext();
   }
 
   getMoveByPath(path: PgnPath): CustomPgnMove | null {
@@ -630,14 +1265,39 @@ export class GameStore {
     return this.#moveMap.get(pathKey) || null;
   }
 
+  getLastMovePath(path: PgnPath = this.pgnPath): PgnPath {
+    let currentPath = path;
+
+    while (true) {
+      const nextPath = navigateNextMove(currentPath);
+      if (!this.#moveMap.has(nextPath.join(','))) break;
+      currentPath = nextPath;
+    }
+
+    return currentPath;
+  }
+
+  getDrawType(move: CustomPgnMove): DrawTypes | null {
+    if (!move?.isDraw) return null;
+
+    if (move.isStalemate) {
+      return 'Draw: Stalemate';
+    } else if (move.isThreefoldRepetition) {
+      return 'Draw: Threefold Repetition';
+    } else if (move.isDrawByFiftyMoves) {
+      return 'Draw: Fifty Moves';
+    } else if (move.isInsufficientMaterial) {
+      return 'Draw: Insufficient Material';
+    }
+    return 'Draw: By Agreement'; // Fallback string
+  }
+
   // --- CG Board ---
 
   loadCgInstance = (node: HTMLDivElement) => {
     if (!node) return;
-
     // Initialize Chessground
-    this.cg = Chessground(node, { fen: this.fen });
-    this.cg.set(this.boardConfig);
+    this.cg = Chessground(node, { fen: this.fen, ...this.boardConfig });
 
     // Observing body to catch shifts from ANY sibling or parent
     const root = document.body;
@@ -652,10 +1312,14 @@ export class GameStore {
       requestAnimationFrame(() => {
         redrawTimeout = setTimeout(() => {
           this.cg?.redrawAll();
-          if (import.meta.env.DEV) console.log("Board coordinates recalibrated");
+          if (import.meta.env.DEV) console.log('Board coordinates recalibrated');
         }, 100);
       });
     });
+
+    // Automatically routes multi-PGN strings into the cache and handles post-load scripts.
+    // Open on the card's own chapter (StartChapter / ClozeMap), not whichever chapter is first.
+    this.loadFromRawString(this.#getPgn(), this.#getChapterIdx());
 
     observer.observe(root);
 
@@ -663,48 +1327,562 @@ export class GameStore {
       destroy: () => {
         observer.disconnect(); // Cleanup to prevent memory leaks
         this.cg?.destroy();
+        this.cg = undefined; // IMMEDIATELY sever the connection
       },
     };
   };
 
-  // Prevent rapid move attempts
-  setMoveDebounce(time = this.config.animationTime) {
-    this.timerStore.pause();
+  /** True when the loaded game is a mirrored copy of the note's PGN (Mirror option) */
+  get isMirrored(): boolean {
+    return this.#storage.mirrorState !== 'original';
+  }
 
-    if (this.#moveDebounce) this.clearTrackedTimeout(this.#moveDebounce);
-    this.#moveDebounce = this.setTrackedTimeout(() => {
-      this.#moveDebounce = null;
-      if (!this.isPuzzleComplete) this.timerStore.resume();
-    }, time);
+  /** True while the user has flipped the board from its default orientation */
+  get isFlipped(): boolean {
+    return this.#orientationOverride;
   }
 
   // toggle orientation helper
   toggleOrientation() {
-    this.#orientBool = !this.#orientBool;
+    this.cg?.toggleOrientation();
+    this.#orientationOverride = !this.#orientationOverride;
     playSound('castle');
   }
 
   addMove(move: Move) {
     if (!this.rootGame) return;
-    const chess = this.newChess();
-    if (this.currentMove?.history) {
-      chess.loadPgn(this.currentMove.history);
-    } else {
-      chess.load(this.startFen);
-    }
-    const newPath = addMoveToPgn(move, this.pgnPath, this.#moveMap, this.rootGame.moves, chess);
+    const chess = this.newChess(this.fen);
+    const newPath = addMoveToPgn(move, this.pgnPath, this.#moveMap, this.rootGame?.moves, chess);
     // update local state
-    this.pgnPath = newPath;
+
+    if (/^(Puzzle|Study)$/.test(this.boardMode)) {
+      const wrongMoveObj = this.getMoveByPath(newPath);
+      if (wrongMoveObj) {
+        if (!wrongMoveObj.nag) wrongMoveObj.nag = [];
+        if (!wrongMoveObj.nag.includes('$1001')) wrongMoveObj.nag.push('$1001');
+      }
+      this.saveMovesToStorage();
+    } else {
+      this.pgnPath = newPath;
+    }
+  }
+
+  /**
+   * The full multi-chapter PGN with all edits applied: the active chapter is serialized
+   * into the cache first, and chapters edited earlier were saved there on switch.
+   * This is what should be written back to the note.
+   */
+  exportFullPgn(): string | null {
+    if (this.playlistCache.length === 0) return this.exportCurrentPgn();
+    this.#saveCurrentToCache();
+    return joinPlaylistPgn(this.playlistCache) || null;
+  }
+
+  exportCurrentPgn(mirror = 'original'): string | null {
+    if (!this.rootGame?.moves) return null;
+    // const game = $state.snapshot(this.rootGame);
+    const game = $state.snapshot(this.rootGame);
+    if (mirror !== 'original' && mirror !== this.#storage.mirrorState) mirrorPGN(game, 'original');
+
+    this.#injectCachedEvals(game);
+    return buildPgn(game);
+  }
+
+  exportMovePgn(path: PgnPath): string | null {
+    const move = this.getMoveByPath(path);
+    if (!this.rootGame || !move) return null;
+
+    return buildMovePgn(this.rootGame, move);
+  }
+
+  exportPositionPgn(fen: string = this.fen): string | null {
+    if (!this.rootGame) return null;
+
+    return buildPositionPgn(this.rootGame, fen);
+  }
+
+  /**
+   * Walks forward from the current move, evaluating each position and tagging the move with a
+   * quality NAG and its evaluation. Uses the batch engine and time per move from the config,
+   * and hands back to the user's engine afterwards.
+   *
+   * Stops at the end of the line, or as soon as the user takes over: the position is changed
+   * by hand (navigation, a new move, another chapter), the engine is switched off, analysis
+   * is paused/resumed, or stopAnalyseLine is called.
+   */
+  isAnalysingLine = $state(false);
+  #analyseLineRun = 0;
+
+  stopAnalyseLine() {
+    this.#analyseLineRun++;
+    this.engineStore.stop(); // Don't wait out the move being thought about
+  }
+
+  async analyseLine() {
+    if (this.isAnalysingLine || !this.hasNext || !this.engineStore.enabled) return;
+
+    const run = ++this.#analyseLineRun;
+    const game = this.rootGame;
+    const pausedAtStart = this.engineStore.paused;
+    // The position this run expects to be on; only its own next() call moves it
+    let expectedPath = this.currentPathKey;
+
+    const interrupted = () =>
+      run !== this.#analyseLineRun ||
+      this.rootGame !== game ||
+      this.currentPathKey !== expectedPath ||
+      !this.engineStore.enabled ||
+      this.engineStore.paused !== pausedAtStart;
+
+    const moveTime = Math.max(0.1, Number(this.getUserConfig.batchMoveTime) || 0.4) * 1000;
+
+    // false = the user took over (or the engine failed) and the run should end
+    const think = async (pos: EnginePosition) => {
+      try {
+        await this.engineStore.requestMove(pos, moveTime);
+      } catch {
+        return false;
+      }
+      return !interrupted();
+    };
+
+    this.isAnalysingLine = true;
+    try {
+      await this.engineStore.withEngine(this.getUserConfig.batchEngineIndex, async () => {
+        if (interrupted()) return;
+
+        // A move is graded by comparing the evaluation before and after it, so the first
+        // move needs the position before it evaluated too (an engine swap clears old results)
+        const first = this.currentMove;
+        if (first && this.engineStore.getCachedWinChance(first.before) === undefined) {
+          const uciMoves = (first.historyUci || '').split(' ').slice(0, -1).join(' ');
+          if (!(await think({ fen: first.before, startFen: this.startFen, uciMoves }))) return;
+        }
+
+        while (this.hasNext) {
+          const pos = {
+            fen: this.fen,
+            startFen: this.startFen,
+            uciMoves: this.currentMove?.historyUci || '',
+          };
+          if (!(await think(pos))) return;
+
+          const move = this.currentMove;
+          if (move) {
+            // Written onto the move now: the stored analysis is cleared when the engine
+            // is swapped back
+            const evalText = this.#moveEvalText(move);
+            if (evalText) {
+              move.commentDiag ??= {};
+              move.commentDiag.eval = evalText;
+            }
+
+            const curWinChance = this.engineStore.getCachedWinChance(move.after);
+            const prevWinChance = this.engineStore.getCachedWinChance(move.before);
+            if (curWinChance && prevWinChance) {
+              const nag = classifyMove(prevWinChance, curWinChance);
+              if (!move.nag.includes(nag)) move.nag.push(nag);
+            }
+          } else if (this.rootGame) {
+            this.rootGame.gameComment ??= {};
+            this.rootGame.gameComment.eval = this.engineStore.getCachedEval(this.startFen);
+          }
+
+          this.next();
+          expectedPath = this.currentPathKey;
+        }
+      });
+    } finally {
+      this.isAnalysingLine = false;
+      this.#resumeLiveAnalysis();
+    }
+  }
+
+  /** Points live analysis back at the position on the board (after a batch job) */
+  #resumeLiveAnalysis() {
+    if (!this.engineStore.enabled || this.boardMode !== 'Viewer') return;
+    this.engineStore.analyse({
+      fen: this.fen,
+      startFen: this.startFen,
+      uciMoves: this.currentMove?.historyUci ?? '',
+    });
+  }
+
+  /** The stored evaluation of the position after a move, as PGN eval text ("+0.35", "#-3") */
+  #moveEvalText(move: CustomPgnMove): string | undefined {
+    const bestLine = this.engineStore.getCachedAnalysis(move.after)?.lines[0];
+    if (!bestLine) return undefined;
+
+    if (bestLine.isMate) {
+      let mateScore = bestLine.scoreNormalized;
+
+      // Reconstruct the mate distance from the perspective of the move played
+      if (mateScore > 0 && move.turn === 'w') {
+        mateScore += 1;
+      } else if (mateScore < 0 && move.turn === 'b') {
+        mateScore -= 1;
+      }
+      return `#${mateScore}`;
+    }
+
+    const val = bestLine.scoreNormalized / 100;
+    return val > 0 ? `+${val.toFixed(2)}` : `${val.toFixed(2)}`;
+  }
+
+  cancelTreeBuild() {
+    this.#abortTreeBuild = true;
+    this.engineStore.stop(); // Instantly kill any ongoing engine evaluation
+  }
+
+  async buildAdaptiveTree(
+    maxDepth: number,
+    moveTime: number = 500,
+    cpMargin: number = 50,
+    heroOnly: boolean = true,
+    heroColor: Color = this.turn,
+    engineIndex: number = this.getUserConfig.batchEngineIndex,
+  ) {
+    if (!this.engineStore.enabled || !this.rootGame) return;
+    this.#abortTreeBuild = false;
+
+    const bgChess = this.newChess(this.fen);
+
+    const exploreNode = async (
+      currentPath: PgnPath,
+      currentDepth: number,
+      currentFen: string,
+      historyUci: string,
+    ) => {
+      if (this.#abortTreeBuild || currentDepth >= maxDepth) return;
+
+      bgChess.load(currentFen);
+      if (bgChess.isGameOver()) return;
+
+      const pos: EnginePosition = {
+        fen: currentFen,
+        startFen: this.startFen,
+        uciMoves: historyUci,
+      };
+
+      // Now holds objects containing the move and its exact evaluation
+      let validMovesData: AnalysisScore[] = [];
+
+      const noBranch = heroOnly && bgChess.turn() !== heroColor;
+
+      validMovesData = await this.engineStore.adaptiveSearch(pos, moveTime, cpMargin, noBranch);
+
+      // Unpack the object in the loop
+      for (const { uci, score, isMate } of validMovesData) {
+        if (this.#abortTreeBuild || !this.engineStore.enabled || !this.rootGame) break;
+        bgChess.load(currentFen);
+
+        const from = uci.substring(0, 2) as Square;
+        const to = uci.substring(2, 4) as Square;
+        const promotion = uci.length > 4 ? uci.substring(4, 5) : undefined;
+
+        let moveObj;
+        try {
+          moveObj = bgChess.move({ from, to, promotion });
+        } catch (e) {
+          continue;
+        }
+
+        if (!moveObj) continue;
+
+        // --- PREVENT TREE DUPLICATION ---
+        let existingPath: PgnPath | null = null;
+        let nextPathCandidate: PgnPath =
+          currentPath.length === 0 ? [0] : currentPath.with(-1, (currentPath.at(-1) as number) + 1);
+
+        const collisionMove = this.#moveMap.get(nextPathCandidate.join(','));
+
+        if (collisionMove) {
+          if (collisionMove.san === moveObj.san) {
+            existingPath = collisionMove.pgnPath;
+          } else if (collisionMove.variations) {
+            for (const v of collisionMove.variations) {
+              if (v[0].san === moveObj.san) {
+                existingPath = v[0].pgnPath;
+                break;
+              }
+            }
+          }
+        }
+
+        let nextPath: PgnPath;
+        if (existingPath) {
+          nextPath = existingPath;
+        } else {
+          nextPath = addMoveToPgn(
+            moveObj,
+            currentPath,
+            this.#moveMap,
+            this.rootGame!.moves,
+            bgChess,
+          );
+        }
+
+        // Manually stamp the evaluation onto the move node
+        const addedMove = this.#moveMap.get(nextPath.join(','));
+        if (addedMove) {
+          addedMove.commentDiag ??= {};
+          if (isMate) {
+            addedMove.commentDiag.eval = `#${score}`;
+          } else {
+            const val = score / 100;
+            addedMove.commentDiag.eval = val > 0 ? `+${val.toFixed(2)}` : `${val.toFixed(2)}`;
+          }
+        }
+
+        const nextHistoryUci = historyUci ? `${historyUci} ${uci}` : uci;
+        await exploreNode(nextPath, currentDepth + 1, bgChess.fen(), nextHistoryUci);
+      }
+    };
+
+    this.timerStore.pause();
+    this.#viewOnly = true;
+
+    try {
+      // Runs on the chosen engine, then hands back to the user's own engine
+      await this.engineStore.withEngine(engineIndex, () =>
+        exploreNode(this.pgnPath, 0, this.fen, this.currentMove?.historyUci || ''),
+      );
+    } finally {
+      this.#recalculateTree();
+      this.#viewOnly = false;
+      this.#resumeLiveAnalysis();
+    }
+  }
+
+  // Recursive helper to traverse the move tree
+  // Accepts the whole game (root call) or a variation's move list (recursive calls)
+  #injectCachedEvals(game: CustomPgnGame | CustomPgnMove[]) {
+    const isGame = !Array.isArray(game);
+    if (isGame && game.tags) {
+      const rootEvalStr = this.engineStore.getCachedEval(this.startFen);
+      game.gameComment ??= {};
+      game.gameComment.eval = rootEvalStr;
+    }
+
+    const moves = isGame ? game.moves : game;
+    for (const move of moves) {
+      const evalText = this.#moveEvalText(move);
+      if (evalText) {
+        move.commentDiag ??= {};
+        move.commentDiag.eval = evalText;
+      }
+
+      if (move.variations) {
+        for (const variation of move.variations) {
+          this.#injectCachedEvals(variation);
+        }
+      }
+    }
+  }
+
+  // --- Move Tree Manipulation ---
+
+  // Helper to find the exact array and index of a move
+  resolvePath(path: PgnPath): { container: CustomPgnMove[]; index: number } | null {
+    if (!this.rootGame?.moves || path.length === 0) return null;
+    let currentArray = this.rootGame?.moves;
+
+    for (let i = 0; i < path.length; i++) {
+      const token = path[i];
+      if (typeof token === 'number') {
+        if (i === path.length - 1) return { container: currentArray, index: token };
+      } else if (token === 'v') {
+        const parentIndex = path[i - 1] as number;
+        const varIndex = path[i + 1] as number;
+        currentArray = currentArray[parentIndex].variations![varIndex];
+        i++; // skip varIndex
+      }
+    }
+    return null;
+  }
+
+  // Safely rebuilds the map and paths after a structural mutation
+  #recalculateTree() {
+    if (!this.rootGame) return;
+
+    // Strip proxies for fast traversal
+    const rawMoves = $state.snapshot(this.rootGame?.moves);
+    const tempMap = new Map<string, CustomPgnMove>();
+    const chess = this.newChess(this.startFen);
+
+    augmentPgnTree(rawMoves, [], chess, tempMap);
+
+    // Re-assign to re-proxy
+    this.rootGame.moves = rawMoves;
+
+    // Rebuild proxy map
+    this.#moveMap.clear();
+    this.#rebuildMoveMap(this.rootGame?.moves);
+
+    // Fallback pgnPath if current one was deleted/moved
+    let checkPath = [...this.pgnPath];
+    while (checkPath.length > 0 && !this.#moveMap.has(checkPath.join(','))) {
+      checkPath = navigatePrevMove(checkPath);
+    }
+    this.pgnPath = checkPath;
+  }
+
+  deleteMove(path: PgnPath) {
+    const resolved = this.resolvePath(path);
+    if (!resolved) return;
+
+    // If the board is on a move being deleted (the move itself, later moves in its line, or
+    // their variations), step back to the position before it. Without this the old path can
+    // still resolve, to a different move (a sibling variation shifts into the freed slot),
+    // and the board would keep showing a position that no longer matches the path.
+    const cur = this.pgnPath;
+    const lineDepth = path.length - 1;
+    const onDeletedLine =
+      cur.length >= path.length &&
+      path.slice(0, lineDepth).every((part, i) => part === cur[i]) &&
+      (cur[lineDepth] as number) >= (path[lineDepth] as number);
+    let nextPath: PgnPath | null = onDeletedLine ? navigatePrevMove(path) : null;
+
+    resolved.container.splice(resolved.index);
+
+    // Clean up empty variation arrays so they don't crash the renderer
+    if (resolved.container.length === 0 && path.includes('v')) {
+      const vIndex = path.lastIndexOf('v');
+      const parentPath = path.slice(0, vIndex);
+      const varListIndex = path[vIndex + 1] as number;
+
+      const parentResolved = this.resolvePath(parentPath);
+      if (parentResolved) {
+        const parentMove = parentResolved.container[parentResolved.index];
+        if (parentMove.variations) {
+          parentMove.variations.splice(varListIndex, 1);
+
+          // Later sibling variations move down one slot: follow the board's own line if it is in one
+          const curVarIndex = cur[vIndex + 1];
+          if (
+            !nextPath &&
+            typeof curVarIndex === 'number' &&
+            curVarIndex > varListIndex &&
+            path.slice(0, vIndex + 1).every((part, i) => part === cur[i])
+          ) {
+            nextPath = cur.with(vIndex + 1, curVarIndex - 1);
+          }
+          if (parentMove.variations.length === 0) {
+            parentMove.variations = [];
+          }
+        }
+      }
+    }
+    if (nextPath) {
+      this.pgnPath = nextPath;
+      this.#snapBoard = true;
+    }
+    this.#recalculateTree();
+  }
+
+  promoteVariation(path: PgnPath) {
+    if (!path.includes('v')) return;
+    const vIndex = path.lastIndexOf('v');
+    const varListIndex = path[vIndex + 1] as number;
+    if (varListIndex === 0) return; // Already top variation
+
+    const parentPath = path.slice(0, vIndex);
+    const resolvedParent = this.resolvePath(parentPath);
+    if (!resolvedParent) return;
+
+    const vars = resolvedParent.container[resolvedParent.index].variations;
+    if (!vars) return;
+
+    // Swap variation up
+    [vars[varListIndex - 1], vars[varListIndex]] = [vars[varListIndex], vars[varListIndex - 1]];
+    this.#recalculateTree();
+  }
+
+  makeMainline(path: PgnPath) {
+    if (!path.includes('v')) return;
+    const vIndex = path.lastIndexOf('v');
+    const varListIndex = path[vIndex + 1] as number;
+
+    const parentPath = path.slice(0, vIndex);
+    const resolvedParent = this.resolvePath(parentPath);
+    if (!resolvedParent) return;
+
+    const container = resolvedParent.container;
+    const parentMoveIndex = resolvedParent.index;
+
+    // Extract the old mainline from the branch point
+    const oldMainlineTail = container.splice(parentMoveIndex);
+    const oldBaseMove = oldMainlineTail[0];
+
+    // Extract the new mainline (the selected variation)
+    if (!oldBaseMove.variations) return;
+    const newMainlineTail = oldBaseMove.variations.splice(varListIndex, 1)[0];
+    const newBaseMove = newMainlineTail[0];
+
+    // Reassign variations: old mainline becomes a variation of the new base move
+    if (!newBaseMove.variations) newBaseMove.variations = [];
+    newBaseMove.variations.push(oldMainlineTail);
+    if (oldBaseMove.variations.length > 0) {
+      newBaseMove.variations.push(...oldBaseMove.variations);
+    }
+    oldBaseMove.variations = []; // Clear them from old base move
+
+    // Check if we are swapping the very first move of the entire game
+    const isRootBranch = container === this.rootGame?.moves && parentMoveIndex === 0;
+
+    if (isRootBranch) {
+      // Swap gameComment and newBaseMove.commentMove
+      const oldGameComment = this.rootGame?.gameComment?.comment;
+      const newLineComment = newBaseMove.commentMove;
+
+      if (newLineComment) {
+        if (!this.rootGame!.gameComment) this.rootGame!.gameComment = { comment: newLineComment };
+        else this.rootGame!.gameComment.comment = newLineComment;
+      } else {
+        if (this.rootGame?.gameComment) delete this.rootGame!.gameComment;
+      }
+
+      if (oldGameComment) {
+        oldBaseMove.commentMove = oldGameComment;
+      } else {
+        delete oldBaseMove.commentMove;
+      }
+
+      // The new mainline base move has no line comment, it uses gameComment
+      delete newBaseMove.commentMove;
+    } else {
+      // Swap commentMove between the old base move and new base move
+      const oldLineComment = oldBaseMove.commentMove;
+      const newLineComment = newBaseMove.commentMove;
+
+      if (newLineComment) {
+        oldBaseMove.commentMove = newLineComment;
+      } else {
+        delete oldBaseMove.commentMove;
+      }
+
+      if (oldLineComment) {
+        newBaseMove.commentMove = oldLineComment;
+      } else {
+        delete newBaseMove.commentMove;
+      }
+    }
+
+    // Insert the new mainline into the tree
+    container.push(...newMainlineTail);
+
+    this.#recalculateTree();
   }
 
   setPendingPromotion(from: Square, to: Square) {
     this.pendingPromotion = { from, to };
+    this.timerStore.pause();
   }
 
-  //  cancel (e.g. if user clicks away)
   cancelPromotion() {
     this.pendingPromotion = null;
-    this.pgnPath = [...this.pgnPath];
+    this.timerStore.resume();
+    this.customAnimation({ preFen: this.fen, animate: true });
   }
 
   // --- Chess js ---
@@ -716,6 +1894,12 @@ export class GameStore {
     this.#resetGameState();
     this.rootGame = undefined;
     this.#moveMap.clear();
+    this.cg?.destroy();
+    this.cg = undefined;
+    delete (window as any).switchChapter;
+    delete (window as any).deletePgn;
+    delete (window as any).saveCurPgn;
+    delete (window as any).insertNextPgn;
+    delete (window as any).addNewChapter;
   }
 }
-

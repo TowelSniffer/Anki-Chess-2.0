@@ -12,6 +12,13 @@ export type SanPromotions = 'Q' | 'N' | 'R' | 'B';
 export type ChessJsPromotions = 'q' | 'n' | 'r' | 'b';
 
 export type BoardModes = 'Viewer' | 'Puzzle' | 'Study' | 'AI';
+export type DrawTypes =
+  | 'Draw: Stalemate'
+  | 'Draw: Threefold Repetition'
+  | 'Draw: Fifty Moves'
+  | 'Draw: Insufficient Material'
+  | 'Draw: By Agreement';
+export type ResultTypes = DrawTypes | undefined;
 export type PgnPath = (number | 'v')[];
 
 export type CustomShapeBrushes =
@@ -19,9 +26,9 @@ export type CustomShapeBrushes =
   | 'stockfishAlt'
   | 'mainLine'
   | 'goodLine'
+  | 'inacLine'
   | 'altLine'
   | 'blunderLine'
-  | 'nagOnly';
 
 export type CustomShape = Omit<DrawShape, 'brush' | 'orig' | 'dest'> & {
   orig: Square;
@@ -30,8 +37,10 @@ export type CustomShape = Omit<DrawShape, 'brush' | 'orig' | 'dest'> & {
   brush?: CustomShapeBrushes | string;
 };
 
+export type CustomDiags = '_Draw_Type' | '_Opening';
 export type CustomGameComment = GameComment & {
-  EV: string;
+  _Draw_Type?: string;
+  _Opening?: string;
 };
 
 export type CustomPgnMove = Omit<
@@ -46,18 +55,35 @@ export type CustomPgnMove = Omit<
   san: string;
   promotion: SanPromotions | undefined;
   drawOffer?: boolean;
-  moveNumber?: number;
-  commentDiag?: CustomGameComment;
+  moveNumber: number;
+  commentDiag: CustomGameComment;
   pgnPath: PgnPath;
   variations: CustomPgnMove[][];
-  history: string;
+  historySan: string;
+  historyUci: string;
   isCheck: boolean;
+  isGameOver: boolean;
   isCheckmate: boolean;
   isDraw: boolean;
   isStalemate: boolean;
   isThreefoldRepetition: boolean;
+  isDrawByFiftyMoves: boolean;
+  isInsufficientMaterial: boolean;
 };
 
-export type CustomPgnGame = Omit<PgnGame, 'moves'> & {
+/**
+ * Parsed PGN tags: the standard tags from pgn-types plus any custom ones
+ * (StudyName, ChapterName, ClozeMap, StartChapter...), which can be indexed by string.
+ */
+export type CustomTags = Partial<NonNullable<PgnGame['tags']>> & Record<string, any>;
+
+export type CustomPgnGame = Omit<PgnGame, 'moves' | 'tags'> & {
   moves: CustomPgnMove[];
+  tags?: CustomTags;
+};
+
+// Map context for each pgn line
+export type LineTraversalContext = {
+  positionFrequency: Map<string, number>; // Log Fens for draw logic
+  resultDiags: ResultTypes[]; // Track Result For Each Line
 };

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, type Component } from 'svelte';
+  import type { Component } from 'svelte';
 
   type SelectOption = {
     type?: 'option' | 'action' | 'separator';
@@ -15,7 +15,7 @@
   };
 
   type Props = {
-    type: 'toggle' | 'number' | 'select';
+    type: 'toggle' | 'number' | 'select' | 'text';
     label?: string;
     icon?: Component | string;
     value?: any;
@@ -65,8 +65,13 @@
     }
   }
 
-  onMount(() => document.addEventListener('click', handleClickOutside));
-  onDestroy(() => document.removeEventListener('click', handleClickOutside));
+  $effect(() => {
+    document.addEventListener('click', handleClickOutside);
+
+    return () => {
+      document.removeEventListener('click', handleClickOutside);
+    };
+  });
 
   // --- Number Logic ---
   function handleNumberInput(e: Event) {
@@ -108,7 +113,7 @@
     return safeOptions.map((opt) =>
       typeof opt === 'string'
         ? { label: opt, value: opt, type: 'option' as const }
-        : { type: 'option' as const, ...opt }
+        : { type: 'option' as const, ...opt },
     );
   });
 </script>
@@ -122,7 +127,10 @@
   {/if}
 {/snippet}
 
-<div class="custom-input-container" style="{width ? `width: ${width};` : ''} {maxWidth ? `max-width: ${maxWidth};` : ''}">
+<div
+  class="custom-input-container"
+  style="{width ? `width: ${width};` : ''} {maxWidth ? `max-width: ${maxWidth};` : ''}"
+>
   {#if type === 'toggle'}
     <div class="control-item">
       {#if label}<span class="label">{label}</span>{/if}
@@ -158,6 +166,17 @@
           >+</button
         >
       </div>
+    </div>
+  {:else if type === 'text'}
+    <div class="control-item">
+      {#if label}<span class="label">{label}</span>{/if}
+      {@render itemIcon(icon)}
+      <input
+        type="text"
+        class="text-input"
+        {value}
+        oninput={(e) => onChange?.(e.currentTarget.value)}
+      />
     </div>
   {:else if type === 'select'}
     <div class="selector-wrapper" bind:this={selectRef}>
@@ -218,7 +237,10 @@
                 >
                   <div class="opt-content">
                     {#if opt.sprite}
-                      <div class="opt-icon sprite" style="background-image: url('{opt.sprite}')"></div>
+                      <div
+                        class="opt-icon sprite"
+                        style="background-image: url('{opt.sprite}')"
+                      ></div>
                     {/if}
                     {#if opt.color1 && opt.color2}
                       <div class="opt-swatch-container">
@@ -239,9 +261,9 @@
 </div>
 
 <style lang="scss">
-  $trigger-padding: 0.3rem 0.5rem;
-
-  button { all: unset; }
+  button {
+    all: unset;
+  }
 
   .custom-input-container {
     display: flex;
@@ -254,7 +276,7 @@
     display: flex;
     align-items: center;
     width: 100%;
-    gap: 0.5rem;
+    gap: 0.2rem;
   }
 
   .label {
@@ -278,12 +300,106 @@
   }
 
   /* --- Toggle Switch & Number Stepper --- */
-  .switch { position: relative; display: inline-block; width: 34px; height: 18px; input { opacity: 0; width: 0; height: 0; } }
-  .slider { position: absolute; cursor: pointer; inset: 0; background-color: var(--surface-hover); transition: 0.4s; border-radius: 34px; &:before { position: absolute; content: ''; height: 12px; width: 12px; left: 3px; bottom: 3px; background-color: white; transition: 0.4s; border-radius: 50%; } }
-  input:checked + .slider { background-color: #2196f3; }
-  input:checked + .slider:before { transform: translateX(16px); }
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 34px;
+    height: 18px;
+    input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+  }
+  .slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background-color: var(--surface-hover);
+    transition: 0.4s;
+    border-radius: 34px;
+    &:before {
+      position: absolute;
+      content: '';
+      height: 12px;
+      width: 12px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: 0.4s;
+      border-radius: 50%;
+    }
+  }
+  input:checked + .slider {
+    background-color: #2196f3;
+  }
+  input:checked + .slider:before {
+    transform: translateX(16px);
+  }
 
-  .number-stepper { display: flex; align-items: center; gap: 5px; color: var(--text-primary, grey); background: var(--surface-hover, #f0f0f0); border-radius: 4px; padding: 2px; .step-btn { @include unselectable; display: flex; align-items: center; justify-content: center; border: none; color: var(--surface-primary, grey); background: var(--text-muted, #fff); cursor: pointer; width: 20px; height: 20px; border-radius: 3px; font-weight: bold; &:hover { background: var(--text-muted); } &:active { background: #2196f3; } } .step-input { all: unset; font-size: 0.8rem; min-width: 20px; max-width: 40px; text-align: center; color: inherit; background: transparent; cursor: text; &::-webkit-outer-spin-button, &::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; } appearance: textfield; -moz-appearance: textfield; } }
+  .number-stepper {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-primary, grey);
+    background: var(--surface-hover, #f0f0f0);
+    border-radius: 4px;
+    padding: 2px;
+    .step-btn {
+      @include unselectable;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      color: var(--surface-primary, grey);
+      background: var(--text-muted, #fff);
+      cursor: pointer;
+      width: 20px;
+      height: 20px;
+      border-radius: 3px;
+      font-weight: bold;
+      &:hover {
+        background: var(--text-muted);
+      }
+      &:active {
+        background: #2196f3;
+      }
+    }
+    .step-input {
+      all: unset;
+      font-size: 0.8rem;
+      min-width: 20px;
+      max-width: 40px;
+      text-align: center;
+      color: inherit;
+      background: transparent;
+      cursor: text;
+      &::-webkit-outer-spin-button,
+      &::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+      }
+      appearance: textfield;
+      -moz-appearance: textfield;
+    }
+  }
+
+  /* --- Text Input --- */
+  .text-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--border-thin, #ccc);
+    border-radius: 4px;
+    background: var(--surface-secondary, #fff);
+    color: inherit;
+    font-size: 0.85rem;
+
+    &:focus {
+      outline: none;
+      border-color: #2196f3;
+    }
+  }
 
   /* --- Select Control --- */
   .selector-wrapper {
@@ -350,7 +466,7 @@
     justify-content: space-between;
     width: 100%;
     height: 100%;
-    padding: $trigger-padding;
+    padding: $input-trigger-padding;
     box-sizing: border-box;
     cursor: pointer;
     font-size: 0.85rem;
@@ -384,8 +500,14 @@
       min-width: 0; /* CRITICAL */
     }
 
-    .arrow { font-size: 0.6rem; transition: transform 0.2s; flex-shrink: 0; }
-    .arrow.open { transform: rotate(180deg); }
+    .arrow {
+      font-size: 0.6rem;
+      transition: transform 0.2s;
+      flex-shrink: 0;
+    }
+    .arrow.open {
+      transform: rotate(180deg);
+    }
   }
 
   .sel-dropdown {
@@ -417,13 +539,24 @@
     width: 100%;
     box-sizing: border-box;
 
-    &:hover:not(.disabled) { background: var(--surface-hover); }
-    &.selected { background: rgba(33, 150, 243, 0.15); color: #2196f3; font-weight: bold; }
+    &:hover:not(.disabled) {
+      background: var(--surface-hover);
+    }
+    &.selected {
+      background: rgba(33, 150, 243, 0.15);
+      color: #2196f3;
+      font-weight: bold;
+    }
     &.action-opt {
       font-weight: 500;
       color: var(--text-primary);
-      &.danger { color: #d32f2f; }
-      &.disabled { opacity: 0.5; cursor: not-allowed; }
+      &.danger {
+        color: #d32f2f;
+      }
+      &.disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
     }
   }
 
@@ -467,5 +600,8 @@
     overflow: hidden;
   }
 
-  .swatch { width: 12px; height: 12px; }
+  .swatch {
+    width: 12px;
+    height: 12px;
+  }
 </style>

@@ -13,18 +13,18 @@ html,
 img {
   margin: 0;
   color: white;
+  font-size: 16px;
 }
 
 body {
   background: var(--background-color);
   margin: 0;
+  height: 100dvh;
+  width: 100dvw;
+  @include flex-center;
 
   #chessRs-root {
-    height: 100dvh;
-    width: 100dvw;
-
-    flex-direction: column;
-    @include flex-center;
+    @include flex-center; /*Needed for editor window*/
   }
 }
 
@@ -32,17 +32,41 @@ body {
   display: none !important;
 }
 
-.box-shadow-top {
-  box-shadow: inset 0px 1px 1px rgba(0,0,0,0.6);
+a {
+  color: var(--color-link);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.2s ease, border-color 0.2s ease;
 
+  &:hover {
+    color: var(--color-link-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-link);
+    outline-offset: 2px;
+    border-radius: var(--border-radius-global);
+  }
 }
-.box-shadow-bottom {
+
+input {
+  outline: none;
+}
+
+input:focus {
+  border-color: #0057ff;
+  /* Use box-shadow to create a modern glow effect */
+  box-shadow: 0 0 8px rgba(0, 87, 255, 0.2);
+  /* Optional: Remove the default browser outline safely */
+  outline: none;
 }
 
 hr {
   border: 0; /* Removes default browser borders */
-  height: 4px; /* Defines the thickness of the rectangle */
-  margin:0;
+  border-radius: 2px;
+  height: 2px; /* Defines the thickness of the rectangle */
+  margin-top: 0.3em;
+  margin-bottom: 0.3em;
   width: 100%;
   background-color: transparent;
 
@@ -52,7 +76,7 @@ hr {
   inset 0px 1px 1px rgba(0,0,0,0.6),
 
   /* Bottom Outer Highlight: Catches the light on the bottom lip */
-  0px 1px 0px rgba(255,255,255,0.8);
+  0px 1px 0px rgba(255,255,255,0.1);
 }
 
 /* Global Clipboard Tooltip Styles */

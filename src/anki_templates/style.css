@@ -1,5 +1,26 @@
 #content,
 #qa {
-  margin: 0 !important;
+margin: 0 !important;
+}
+
+:root {
   overflow: hidden;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  height: 100vh;
+  /* Use dynamic viewport height for mobile browsers to prevent oversized cards */
+  height: 100dvh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  /* Ensures card fills the visible viewport exactly */
+  min-height: 100%;
+  max-width: 100%;
 }

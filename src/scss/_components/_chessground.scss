@@ -18,7 +18,52 @@ cg-container {
 
   .cg-shapes {
     opacity: 1 !important;
-    filter: drop-shadow(0px 0px 2px rgba(0, 0, 0, 0.8));
+  }
+
+  g[cgHash*="mainLine"] circle {
+    fill-opacity: 1;
+    stoke-opacity: 1;
+    stroke: #66AA66;
+  }
+
+  g[cgHash*="altLine"] circle {
+    fill-opacity: 1;
+    stroke: #66AAAA;
+  }
+
+  g[cgHash*="goodLine"] circle {
+    fill-opacity: 1;
+    stroke: var(--status-perfect);
+  }
+
+  g[cgHash*="inacLine"] circle {
+    fill-opacity: 1;
+    stroke: var(--status-inac);
+  }
+
+  g[cgHash*="blunderLine"] circle {
+    fill-opacity: 1;
+    stroke: var(--status-fail);
+  }
+
+  g[cgHash*="stockfish"] circle {
+    fill-opacity: 1;
+    stroke: var(--surface-secondary);
+  }
+
+  g[cgHash*="stockfish"] text {
+    fill: var(--surface-primary);
+    font-weight: 550;
+  }
+
+  g:has(circle[fill="#f0f0f0"]) text {
+    fill: #242424;
+    font-weight: 550;
+  }
+
+  g:has(circle[fill="#242424"]) text {
+    fill: #f0f0f0;
+    font-weight: 550;
   }
 
   .cg-custom-svgs {

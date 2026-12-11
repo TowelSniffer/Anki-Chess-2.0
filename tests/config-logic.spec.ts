@@ -1,7 +1,6 @@
 // tests/config-logic.spec.ts
 import { test, expect } from '@playwright/test';
-import { pieceSprites } from '$utils/toolkit/pieceSprites';
-import { BOARD_THEMES } from '$utils/themeData';
+import { BOARD_THEMES } from '$features/board/themeData';
 import { mirrorFen } from '$features/pgn/mirror';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
@@ -250,14 +249,15 @@ for (let i = 0; i < maxLen; i++) {
 
     await page.goto('/', { waitUntil: 'commit' });
 
-    // Check Piece Theme on .board-wrapper
+    // Check Piece Theme on .board-wrapper: it points at that theme's sprite sheet
+    // (src/assets/spriteSheets/_chessRs-theme-<theme>.webp)
     const boardWrapper = page.locator('.board-wrapper');
     await expect(boardWrapper).toBeVisible();
 
     const spriteUrl = await boardWrapper.evaluate((el) =>
       el.style.getPropertyValue('--theme-sprite'),
     );
-    expect(spriteUrl).toContain(pieceSprites[pTheme]);
+    expect(spriteUrl).toContain(`_chessRs-theme-${pTheme}.webp`);
 
     // Check Board Theme on #container
     const container = page.locator('#container');

@@ -15,12 +15,14 @@
   let {
     rawPgn,
     boardMode,
+    chapterIdx = 0,
     configOverride = null,
     persist = true,
     children,
   }: {
     rawPgn: string;
     boardMode: BoardModes; // Or your BoardModes type
+    chapterIdx?: number;
     configOverride?: Partial<UserConfigOpts> | null;
     persist?: boolean;
     children: any;
@@ -58,19 +60,36 @@
     () => config,
     () => getBoardMode,
   );
-  const timerStore = new TimerStore(() => config);
+  const timerStore = new TimerStore(
+    () => config,
+    () => getBoardMode,
+  );
   const gameStore = new GameStore(
     () => getPgn,
     () => getBoardMode,
+    () => chapterIdx,
     () => config,
     () => persist,
     engineStore,
     timerStore,
   );
 
-  if (import.meta.env.DEV) {
-    (window as any).gameStore = gameStore;
+  // --- centralized cleanup ---
+  function forceTeardown() {
+    // purge orphaned dropdowns and modals from document.body.
+    document.querySelectorAll('.menu, .modal-backdrop, .nagTooltip, .global, .global-tooltip').forEach((el) => {
+      el.remove();
+    });
+    gameStore.destroy();
+    engineStore.destroy();
+    timerStore.destroy();
+    if (typeof (window as any).__SHORTCUT_TEARDOWN__ === 'function') {
+      (window as any).__SHORTCUT_TEARDOWN__();
+    }
   }
+
+  // Attach to window so it survives the IIFE reset on card flip
+  (window as any).__ANKI_CHESS_TEARDOWN__ = forceTeardown;
 
   // Set Stores in context so child components can access them
   setContext('GAME_STORE', gameStore);
@@ -84,6 +103,6 @@
     timerStore.destroy();
   });
 </script>
-
 {@render children()}
+
 

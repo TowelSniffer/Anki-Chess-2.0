@@ -4,10 +4,9 @@
     "resolveJsonModule": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "baseUrl": ".",
     "target": "ESNext",
     "module": "ESNext",
-    "lib": ["es2023", "dom"],
+    "lib": ["es2024", "dom", "dom.iterable"],
     "allowJs": true,
     "checkJs": true,
     "types": [
@@ -16,40 +15,38 @@
     ],
     "paths": {
       "$components/*": [
-        "src/components/*"
+        "./src/components/*"
       ],
       "$stores/*": [
-        "src/stores/*"
+        "./src/stores/*"
       ],
       "$scss/*": [
-        "src/scss/*"
+        "./src/scss/*"
       ],
       "$assets/*": [
-        "src/assets/*"
+        "./src/assets/*"
       ],
       "$utils/*": [
-        "src/utils/*"
+        "./src/utils/*"
       ],
       "$features/*": [
-        "src/utils/features/*"
+        "./src/features/*"
       ],
       "$anki/*": [
-        "src/anki_templates/*"
-      ],
-      "$configs/*": [
-        "src/utils/configs/*"
+        "./src/anki_templates/*"
       ],
       "$Types/*": [
-        "src/Types/*"
+        "./src/Types/*"
       ],
     },
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": [
-    "src/**/*.ts",
-    "src/**/*.js",
-    "src/**/*.svelte",
-    "src/**/*.svelte.ts",
-    "src/**/*.json"
+    "./src/**/*.ts",
+    "./src/**/*.js",
+    "./src/**/*.svelte",
+    "./src/**/*.svelte.ts",
+    "./src/**/*.json"
   ]
 }

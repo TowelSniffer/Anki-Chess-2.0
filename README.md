@@ -24,7 +24,7 @@ Can be handled automatically via the [Companion Addon](https://ankiweb.net/share
 
 ## Help
 
-Refer to configuration tool tips or 'About' menu for information on config options, and helpful information for using the ankiChess note template. 
+Refer to configuration tool tips or 'About' menu for information on config options, and helpful information for using the chessRs note template. 
 
 ![paste](images/tooltips.png)
 
@@ -45,7 +45,7 @@ npm install
 npm run build
 ```
 
-## build ankiChess note template (apkg file/media files)
+## build chessRs note template (apkg file/media files)
 
 [uv](https://docs.astral.sh/uv/getting-started/installation/) is required for building the apkg file
 

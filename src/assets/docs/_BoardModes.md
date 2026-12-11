@@ -2,7 +2,7 @@
 
 This add-on can be heavily customized to create many different types of cards. This includes options such as configuring the timer, disabling variation lines, and many more. Config options can be saved on a per-note basis (or per-card if you want to make multi-sided notes). 
 
-> **Tip:** Using Anki's built-in tools for managing note types, you can clone this template to have dedicated setups like "ankiChess", "Chess Flipped", or "Chess Study". Refer to the **Interactive Examples** section for possible setups!
+> **Tip:** Using Anki's built-in tools for managing note types, you can clone this template to have dedicated setups like "chessRs", "Chess Flipped", or "Chess Study". Refer to the **Interactive Examples** section for possible setups!
 
 ### Puzzle (Default)
 Play a standard tactic-style card according to a given PGN.

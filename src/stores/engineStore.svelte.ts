@@ -1,19 +1,27 @@
 import type { CustomShape } from '$Types/ChessStructs';
 import type { UserConfigOpts } from '$Types/UserConfig';
 import type { BoardModes } from '$Types/ChessStructs';
-import { untrack } from 'svelte';
-import { Chess, type Square } from 'chess.js';
+import { SvelteMap } from 'svelte/reactivity';
+import { Chess, DEFAULT_POSITION, type Square } from 'chess.js';
+import { setTrackedTimeout } from '$utils/toolkit/whiteElephantDraw';
 import pkg from '../../package.json';
 
-const sfFull = pkg.dependencies.stockfish.replace(/[^0-9.]/g, '');
-const stockfishWorkerUrl = `/_stockfish-${sfFull}-asm.js`;
+const sfVersion = pkg.dependencies.stockfish.replace(/[^0-9.]/g, '');
+const stockfishLiteSingleUrl = `/_chessRs-stockfish-${sfVersion}-lite-single.js`;
+const stockfishAsmUrl = `/_chessRs-stockfish-${sfVersion}-asm.js`;
 
 function convertCpToWinPercentage(cp: number): number {
   const probability = 1 / (1 + Math.pow(10, -cp / 400));
   return probability * 100;
 }
 
-export interface AnalysisLine {
+export interface AnalysisScore {
+  uci: string;
+  score: number;
+  isMate: boolean;
+}
+
+interface AnalysisLine {
   id: number;
   scoreRaw: number;
   scoreNormalized: number;
@@ -22,13 +30,32 @@ export interface AnalysisLine {
   pvRaw: string;
   pvSan: string;
   firstMove: { from: Square; to: Square; san: string } | null;
+  nodes: number;
+  depth: number;
+  policy?: number;
 }
 
-// --- Global Worker Cache ---
-// This persists across EngineStore instantiations within the same webview
-let stockfishWorker: Worker | null = null;
-let initPromise: Promise<void> | null = null;
-let workerReady = false;
+interface EngineAnalysis {
+  lines: AnalysisLine[];
+  nps: number;
+  totalNodes: number;
+}
+
+/** A promise together with its settle functions (shape returned by Promise.withResolvers) */
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject?: (reason?: unknown) => void;
+}
+
+export interface EnginePosition {
+  fen: string;
+  startFen: string;
+  uciMoves: string;
+}
+
+/** batchEngineIndex value meaning "whichever engine is active" */
+export const SAME_AS_ACTIVE_ENGINE = -2;
 
 export class EngineStore {
   /*
@@ -37,12 +64,12 @@ export class EngineStore {
 
   // --- State variables ---
   enabled = $state(false);
-  loading = $state(false);
+  paused = $state(false);
 
-  // Analysis Data
-  evalFen = $state<string>(''); // The FEN that the current analysis belongs to
-  analysisLines = $state<AnalysisLine[]>([]);
-  nps = $state<number>(0);
+  engineAnalysis = $state(new SvelteMap<string, EngineAnalysis>());
+
+  engineError = $state<string | null>(null);
+  activeEngineType = $state<string>('Loading Engine...');
 
   // --- Non-reactive variables ---
 
@@ -50,48 +77,40 @@ export class EngineStore {
 
   // --- Internal State ---
 
+  #engineName = $state<string>(`Stockfish.js ${sfVersion.split('.')[0]}`);
   #currentNps = 0;
+  #totalNodes = 0;
+  #crashCount = 0;
   #getConfig: () => UserConfigOpts;
   #getBoardMode: () => BoardModes;
-  #currentFen = ''; // The FEN currently being processed by the engine
-  #currentFenLegalMoves = 1;
-  #pendingFen: string = ''; // A queued FEN waiting for the engine to stop
+  #currentFenLegalMoves = $state(1);
+  #useNative = $state(false); // For loadingPromise native UCI engines
+  // Engine borrowed for a batch job (see withEngine); the saved setting is left untouched
+  #engineOverride: number | null = null;
+  #currentPos: EnginePosition | null = null; // The pos currently being processed
+  #pendingPos: EnginePosition | null = null; // new request
 
   #lineBuffer = new Map<number, AnalysisLine>(); // Buffer for incoming lines
+  #mctsNodeBuffer = new Map<string, { nodes: number; policy: number }>();
   #updateTimeout: number | null = null; // UI timeout reference
+  #analysisTimeout: number | null = null; // UI timeout reference
   #lastInfoUpdate = 0; // Last UI update performance reference
 
   // Track if the engine is busy and provide a way to wait for it
   #idlePromise: Promise<void> = Promise.resolve();
   #idleResolver: (() => void) | null = null;
   // Tracks if requestMove has been called but hasn't finished
-  #aiRequestPending = false;
-  #aiMoveResolver: ((san: string) => void) | null = null;
+  loadingPromise = $state<Deferred<void> | null>(null);
+  #bestMovePromise: Deferred<string> | null = null;
 
   constructor(getConfig: () => UserConfigOpts, getBoardMode: () => BoardModes) {
     this.stop();
     this.#getConfig = getConfig;
     this.#getBoardMode = getBoardMode;
 
-    /*
-     * EFFECTS
-     */
-
-    // Restart Engine on userConfig changes
-    $effect(() => {
-      // Arbitrary read of config changes
-      void this.multipv;
-      void this.analysisThinkingTime;
-
-      untrack(() => {
-        if (!this.enabled || !this.evalFen || this.#aiRequestPending) return;
-
-        // Pre-fill _pendingFen to bypass the "already thinking about this FEN"
-        // early return inside `analyze()`, keeping `_currentFen` intact for `_flushBuffer`.
-        this.#pendingFen = this.evalFen;
-        this.analyze(this.evalFen);
-      });
-    });
+    // $effect(() => {
+    //   $inspect(this.engineAnalysis)
+    // });
   }
 
   /*
@@ -99,76 +118,174 @@ export class EngineStore {
    */
 
   // --- User Config ---
-  get #config() { return this.#getConfig(); }
-  get #boardMode() { return this.#getBoardMode(); }
-
-  get analysisThinkingTime() {
-    return this.#config.analysisTime;
+  get #config() {
+    return this.#getConfig();
   }
 
-  get multipv() {
-    return this.#boardMode === 'AI' ? 1 : this.#config.analysisLines;
+  get #addonConfig() {
+    return (window as any).__ADDON_CONFIG_STATE__ || {};
+  }
+
+  get #boardMode() {
+    return this.#getBoardMode();
+  }
+
+  get analysisThinkingTime() {
+    let analysisTime = this.#config.analysisTime;
+    if (this.#boardMode === 'AI') analysisTime = this.#config.aiMoveTime;
+    return analysisTime * 1000;
+  }
+
+  get engineMultiPv() {
+    if (this.#boardMode === 'AI') return 1;
+    if (this.isMCTS) return this.#currentFenLegalMoves;
+    return this.#config.analysisLines;
+  }
+
+  // Computed property to determine the effective index
+  get activeEngineIndex() {
+    const configInx = this.#engineOverride ?? this.#config.addonEngineIndex;
+    if (configInx !== null && configInx >= 0) {
+      const engines = this.#addonConfig.engines ?? [];
+      const isAddonEngine = engines[configInx];
+      if (!isAddonEngine) return -1;
+
+      return configInx;
+    }
+
+    return configInx ?? -1;
+  }
+
+  get getEngineName() {
+    return this.loadingPromise ? 'Loading Engine...' : this.#engineName;
+  }
+
+  get localEngines(): any[] {
+    return (window as any).__ADDON_CONFIG_STATE__?.engines ?? [];
+  }
+
+  get isMCTS() {
+    if (!this.#useNative) return false;
+    const engines = this.#addonConfig.engines ?? [];
+    const activeEngine = engines[this.activeEngineIndex];
+    if (!activeEngine) return false;
+    return !!activeEngine.is_mcts;
   }
 
   get #aiElo() {
     return this.#config.aiElo;
   }
 
-  get #aiMoveTime() {
-    return this.#config.aiMoveTime * 1000;
+  getCachedWinChance(fen: string): number | undefined {
+    const cached = this.engineAnalysis.get(fen);
+    if (!cached || cached.lines.length === 0) return;
+
+    const bestLine = cached.lines[0];
+    const winChance = bestLine.winChance;
+
+    return winChance;
+  }
+
+  getCachedEval(fen: string): string | undefined {
+    const cached = this.engineAnalysis.get(fen);
+    if (!cached || cached.lines.length === 0) return undefined;
+
+    const bestLine = cached.lines[0];
+
+    if (bestLine.isMate) {
+      return `#${bestLine.scoreNormalized}`;
+    }
+
+    const val = bestLine.scoreNormalized / 100;
+    return val > 0 ? `+${val.toFixed(2)}` : `${val.toFixed(2)}`;
+  }
+
+  getCachedAnalysis(fen: string): EngineAnalysis | undefined {
+    return this.engineAnalysis.get(fen);
+  }
+
+  get #currentFen(): string {
+    return this.#currentPos?.fen || DEFAULT_POSITION;
   }
 
   // --- Computed Arrows ---
-  get bestMove() {
-    const bestLine = this.analysisLines.find((l) => l.id === 1);
-    if (!bestLine?.firstMove) return null;
-    return { ...bestLine.firstMove, fen: this.evalFen };
-  }
 
-  get shapes(): CustomShape[] {
+  /*
+   * METHODS
+   */
+
+  // --- Public ---
+
+  getShapes(fen: string): CustomShape[] {
     if (!this.enabled) return [];
 
-    const turn = this.evalFen.split(' ')[1]; // 'w' or 'b'
+    const engineAnalysis = this.getCachedAnalysis(fen);
+    if (!engineAnalysis) return [];
 
-    // Create a copy and reverse it so the Best Move (ID 1) is drawn last (on top)
-    const linesToDraw = [...this.analysisLines].reverse();
+    let linesToDraw = [...engineAnalysis.lines];
+
+    // Filter Leela arrows by comparable win rates AND minimum node/policy visits
+    if (this.isMCTS && linesToDraw.length > 0) {
+      const bestLine = linesToDraw.find((l) => l.id === 1);
+      const totalNodes = engineAnalysis.totalNodes;
+
+      if (bestLine) {
+        const bestWinChance = bestLine.winChance;
+        const threshold = 10;
+        const minNodePercentage = 0.05;
+        const minTotalNodes = 500; // Threshold before trusting MCTS distribution
+
+        linesToDraw = linesToDraw.filter((line) => {
+          if (line.id === 1) return true; // Always keep the best move
+
+          const activeWinChance = line.winChance;
+          const meetsWinThreshold = bestWinChance - activeWinChance <= threshold;
+          let meetsNodeThreshold = false;
+          if (totalNodes < minTotalNodes) {
+            // If policy hasn't arrived yet, keep secondary arrows hidden to prevent the flash
+            meetsNodeThreshold =
+              line.policy !== undefined ? line.policy / 100 >= minNodePercentage : false;
+          } else {
+            // Switch to actual node distribution once MCTS is stable
+            meetsNodeThreshold = totalNodes === 0 || line.nodes / totalNodes >= minNodePercentage;
+          }
+
+          return meetsWinThreshold && meetsNodeThreshold;
+        });
+      }
+    }
+
+    // Reverse it so the Best Move (ID 1) is drawn last (on top)
+    linesToDraw = linesToDraw.reverse();
+
     return linesToDraw
       .map((line) => {
         if (!line.firstMove) return null;
-
+        const turn = this.#currentFen.split(' ')[1];
         // Brush Color
-        let brush = 'stockfish';
-        let hilite = '#66AA66';
-
-        if (!this.isThinking && line.id === 1) {
-          hilite = 'indianred';
-        } else {
-          // Assign colors for MultiPV
-          switch (line.id) {
-            case 1:
-              brush = 'stockfish';
-              hilite = '#66AA66';
-              break;
-            default:
-              brush = 'stockfishAlt';
-              hilite = '#66AAAA';
-              break;
-          }
-        }
+        let brush = line.id === 1 ? 'stockfish' : 'stockfishAlt';
+        const hilite = line.id === 1 ? '#66AA66' : '#66AAAA';
 
         // --- arrow Width Logic (Thickness) ---
         // Calculate win percentage from the perspective of the player moving
-        let activeWinChance = line.winChance;
-        if (turn === 'b') {
-          // If Black to move, 0% White-Win is 100% Black-Win
-          activeWinChance = 100 - line.winChance;
-        }
+        const activeWinChance = line.winChance;
 
         const width = 4 + activeWinChance / 10;
+
+        let winChanceText = `${Math.round(activeWinChance)}`;
+
+        if (line.isMate) {
+          const mateColour = line.scoreNormalized < 0 ? '-' : '+';
+          const absScore = Math.abs(line.scoreRaw);
+
+          winChanceText = turn === 'w' ? `#${mateColour}${absScore}` : `#${mateColour}${absScore}`;
+        }
+
         return {
           orig: line.firstMove.from,
           dest: line.firstMove.to,
           san: line.firstMove.san,
+          label: { text: winChanceText, fill: hilite },
           brush: brush,
           modifiers: {
             lineWidth: Math.round(width * 10) / 10,
@@ -179,84 +296,361 @@ export class EngineStore {
       .filter((s) => s !== null) as CustomShape[];
   }
 
-  /*
-   * METHODS
-   */
+  // Method to request an engine swap
+  // (the new index is already written to userConfig; activeEngineIndex reads it from there)
+  async setEngineIndex(_index: number) {
+    const wasEnabled = this.enabled;
+    const savedPos = this.#currentPos;
 
-  // --- Public ---
-
-  async requestMove(
-    fen: string,
-    elo: number = this.#aiElo,
-    moveTime: number = this.#aiMoveTime,
-  ): Promise<string> {
-    this.#aiRequestPending = true;
-
-    if (!stockfishWorker || this.loading) {
-      await this.#initWorker();
+    await this.stopAndClear();
+    // Explicitly kill the native engine if switching
+    if (typeof pycmd !== 'undefined') {
+      pycmd('chessRs:uci:STOP');
     }
-    await this.#stopAndWait(); // Ensure previous analysis is dead
-
-    return new Promise((resolve) => {
-      // Wrap the resolve to clear the flag when the move is found
-      const wrappedResolve = (san: string) => {
-        this.#aiRequestPending = false;
-        resolve(san);
-      };
-
-      this.#performAiSearch(fen, elo, moveTime, wrappedResolve);
-    });
+    // Reboot the worker/native engine with the new index
+    if (wasEnabled && savedPos) {
+      this.enabled = true; // Re-enable so analyse() doesn't abort
+      await this.#initWorker(savedPos);
+    }
   }
 
-  toggle(fen: string) {
+  /**
+   * Runs a job on another engine, then switches back to the user's engine: when the job
+   * finishes, is interrupted, or throws. The swap is an override on top of the saved engine
+   * setting, so that setting never changes. Note each swap clears stored analysis, so a job
+   * must write any results it wants kept onto the moves itself.
+   * index: an addon engine index, -1 for the built-in engine, or SAME_AS_ACTIVE_ENGINE.
+   */
+  async withEngine<T>(index: number, job: () => Promise<T>): Promise<T> {
+    const usual = this.activeEngineIndex;
+    const engines = this.#addonConfig.engines ?? [];
+    const wanted = index === SAME_AS_ACTIVE_ENGINE ? usual : index >= 0 && engines[index] ? index : -1;
+
+    // Nothing to swap, or another job already holds the override
+    if (wanted === usual || this.#engineOverride !== null) return job();
+
+    this.#engineOverride = wanted;
+    try {
+      await this.setEngineIndex(wanted);
+      return await job();
+    } finally {
+      this.#engineOverride = null;
+      await this.setEngineIndex(usual);
+    }
+  }
+
+  async analyse(pos: EnginePosition) {
+    // If we are already thinking about this exact FEN, do nothing
+    const isExisitingAnalysis =
+      this.isThinking && this.#currentPos?.fen === pos.fen && !this.#pendingPos;
+    if (this.paused || !this.enabled || isExisitingAnalysis) return;
+
+    // We que pending before engine checks in case engine is loading
+    this.#pendingPos = pos;
+
+    // Check if neither engine type is available
+    const noEngineAvailable = !(window as any).__CHESS_WORKER__ && !this.#useNative;
+    if (noEngineAvailable || this.loadingPromise || this.#bestMovePromise) return;
+
+    await this.#stopAndWait();
+    // Check if pending position changed while waiting
+    if (this.#pendingPos?.fen !== pos.fen || this.#bestMovePromise) return;
+
+    this.#processPending();
+  }
+
+  async requestMove(
+    pos: EnginePosition,
+    moveTime: number = this.analysisThinkingTime,
+  ): Promise<string> {
+    await this.stop(); // Ensure previous analysis is dead BEFORE creating new promises
+
+    const { promise, resolve } = Promise.withResolvers<string>();
+
+    // Tell the promise to self-nullify
+    promise.finally(() => {
+      this.#bestMovePromise = null;
+    });
+
+    this.#bestMovePromise = { promise, resolve };
+
+    const noEngineAvailable = !(window as any).__CHESS_WORKER__ && !this.#useNative;
+
+    if (noEngineAvailable || this.loadingPromise) {
+      await this.#initWorker(pos);
+    }
+
+    this.#performAiSearch(pos, moveTime);
+
+    return promise;
+  }
+
+  toggle(pos: EnginePosition) {
     if (this.enabled) {
       this.enabled = false;
       this.stop();
       return;
     }
     this.enabled = true;
-
-    this.#initWorker(fen);
+    this.#initWorker(pos);
   }
 
-  async analyze(fen: string) {
-    if (!this.enabled || !stockfishWorker || this.loading || this.#aiRequestPending) return;
+  async toggleAnalysis(pos: EnginePosition) {
+    if (!this.enabled) return;
 
-    // If we are already thinking about this exact FEN, do nothing
-    if (this.isThinking && this.#currentFen === fen && !this.#pendingFen) return;
-
-    this.#pendingFen = fen;
-    await this.#stopAndWait();
-
-    // If the user moved again while we were waiting to stop, abort this older request
-    if (this.#pendingFen !== fen || this.#aiRequestPending) return;
-
-    this.#processPending();
+    if (this.isThinking || !this.paused) {
+      await this.stop();
+      this.paused = true;
+      return;
+    }
+    this.paused = false;
+    this.#initWorker(pos);
   }
 
-  async aiInit(fen?: string) {
+  async aiInit(pos: EnginePosition) {
+    if (!this.enabled) this.enabled = true;
+    if (this.isThinking) {
+      await this.stop();
+    }
+    this.#currentPos = pos;
     await this.#delay(100);
-    this.enabled = true;
-    this.#initWorker(fen);
+    this.#initWorker(pos);
+  }
+
+  async adaptiveSearch(
+    pos: EnginePosition,
+    moveTime: number,
+    cpMargin: number,
+    noBranch: boolean = false,
+  ): Promise<AnalysisScore[]> {
+    await this.stop();
+    const tempChess = new Chess(pos.fen);
+
+    let remainingMoves = tempChess
+      .moves({ verbose: true })
+      .map((m: any) => m.from + m.to + (m.promotion || ''));
+    const collectedMoves: AnalysisScore[] = [];
+
+    let targetMate: number | null = null;
+    let targetCp: number | null = null;
+    const turn = tempChess.turn();
+
+    const idx = noBranch ? remainingMoves.length - 1 : 0;
+    while (remainingMoves.length > idx) {
+      let pollInterval: number | undefined;
+      let stopSent = false;
+
+      this.#bestMovePromise?.resolve('');
+      const searchDeferred = Promise.withResolvers<string>();
+      // Tell the promise to self-nullify
+      searchDeferred.promise.finally(() => {
+        this.#bestMovePromise = null;
+      });
+      this.#bestMovePromise = searchDeferred;
+
+      {
+
+        this.#currentPos = pos;
+        this.#pendingPos = null;
+        this.#lineBuffer.clear();
+        this.#mctsNodeBuffer.clear();
+        this.#currentNps = 0;
+        this.#totalNodes = 0;
+
+        this.isThinking = true;
+        this.#lockEngine();
+
+        this.#setPositionCommand(pos);
+        this.#sendUci(`setoption name MultiPV value 1`);
+        // Let Stockfish handle the hard timeout natively
+        this.#sendUci(`go movetime ${moveTime} searchmoves ${remainingMoves.join(' ')}`);
+
+        // --- ADAPTIVE CUTOFF POLLING ---
+        pollInterval = window.setInterval(() => {
+          if (stopSent) return;
+
+          const bestLine = this.#lineBuffer.get(1);
+
+          if (bestLine && this.isThinking) {
+            const depth = bestLine.depth;
+            const score = bestLine.scoreNormalized;
+            const isMate = bestLine.isMate;
+
+            let shouldAbort = false;
+
+            if (depth >= 18) shouldAbort = true;
+
+            if (targetMate !== null && isMate) {
+              if (turn === 'w') {
+                if (targetMate > 0 && score > 0 && score <= targetMate) shouldAbort = true;
+                if (targetMate <= 0 && score <= 0 && score <= targetMate) shouldAbort = true;
+              } else {
+                if (targetMate < 0 && score < 0 && score >= targetMate) shouldAbort = true;
+                if (targetMate >= 0 && score >= 0 && score >= targetMate) shouldAbort = true;
+              }
+            }
+
+            if (depth >= 14) {
+              if (targetMate !== null) {
+                if (turn === 'w') {
+                  if (targetMate > 0) {
+                    if (!isMate && score < 200) shouldAbort = true;
+                    if (isMate && score > 0 && score > targetMate) shouldAbort = true;
+                  } else {
+                    if (isMate && score <= 0 && score > targetMate) shouldAbort = true;
+                  }
+                } else {
+                  if (targetMate < 0) {
+                    if (!isMate && score > -200) shouldAbort = true;
+                    if (isMate && score < 0 && score < targetMate) shouldAbort = true;
+                  } else {
+                    if (isMate && score >= 0 && score < targetMate) shouldAbort = true;
+                  }
+                }
+              } else if (targetCp !== null) {
+                if (turn === 'w' && !isMate && score < targetCp - (cpMargin + 200))
+                  shouldAbort = true;
+                if (turn === 'b' && !isMate && score > targetCp + (cpMargin + 200))
+                  shouldAbort = true;
+
+                if (turn === 'w' && isMate && score < 0) shouldAbort = true;
+                if (turn === 'b' && isMate && score > 0) shouldAbort = true;
+              }
+            }
+
+            // --- DISPATCH EARLY STOP ---
+            if (shouldAbort) {
+              stopSent = true;
+              clearInterval(pollInterval);
+              this.#sendUci('stop');
+            }
+          }
+        }, 10);
+      }
+      const moveFound = await searchDeferred.promise;
+      if (pollInterval) clearInterval(pollInterval); // Cleanup
+
+      // Extract result from the raw buffer immediately, avoiding any UI sync delays
+      const bestLine = this.#lineBuffer.get(1);
+
+      if (!bestLine) break;
+
+      const score = bestLine.scoreNormalized;
+      const isMate = bestLine.isMate;
+
+      // --- 1. INITIALIZE BASELINE ---
+      if (targetMate === null && targetCp === null) {
+        if (isMate) targetMate = score;
+        else targetCp = score;
+      }
+
+      // --- 2. EVALUATE & DYNAMICALLY UPDATE BASELINE ---
+      let isValid = false;
+
+      if (targetMate !== null) {
+        if (turn === 'w') {
+          if (targetMate > 0) {
+            if (isMate && score > 0) {
+              if (score <= targetMate) isValid = true;
+              if (score < targetMate) targetMate = score;
+            }
+          } else {
+            if (isMate && score <= 0) {
+              if (score <= targetMate) isValid = true;
+              if (score < targetMate) targetMate = score;
+            }
+          }
+        } else {
+          if (targetMate < 0) {
+            if (isMate && score < 0) {
+              if (score >= targetMate) isValid = true;
+              if (score > targetMate) targetMate = score;
+            }
+          } else {
+            if (isMate && score >= 0) {
+              if (score >= targetMate) isValid = true;
+              if (score > targetMate) targetMate = score;
+            }
+          }
+        }
+      } else if (targetCp !== null) {
+        if (turn === 'w') {
+          if (isMate && score > 0) {
+            isValid = true;
+            targetMate = score;
+            targetCp = null;
+          } else if (!isMate) {
+            if (score >= targetCp - cpMargin) isValid = true;
+            if (score > targetCp) targetCp = score;
+          }
+        } else {
+          if (isMate && score < 0) {
+            isValid = true;
+            targetMate = score;
+            targetCp = null;
+          } else if (!isMate) {
+            if (score <= targetCp + cpMargin) isValid = true;
+            if (score < targetCp) targetCp = score;
+          }
+        }
+      }
+
+      if (isValid) {
+        collectedMoves.push({ uci: moveFound, score, isMate });
+        remainingMoves = remainingMoves.filter((m) => m !== moveFound);
+      } else {
+        break;
+      }
+    }
+
+    // --- CLEANUP POLLUTED CACHE ---
+    // Remove the evaluation for this FEN since the final iteration
+    // left it with the score of the worst checked move.
+    this.engineAnalysis.delete(pos.fen);
+
+    // --- 3. POST-PROCESS FILTERING ---
+
+    const finalMoves = collectedMoves.filter((m) => {
+      const score = m.score;
+      const isMate = m.isMate;
+
+      if (targetMate !== null) {
+        if (turn === 'w') {
+          if (targetMate > 0) return isMate && score > 0 && score <= targetMate;
+          return isMate && score <= 0 && score <= targetMate;
+        } else {
+          if (targetMate < 0) return isMate && score < 0 && score >= targetMate;
+          return isMate && score >= 0 && score >= targetMate;
+        }
+      } else if (targetCp !== null) {
+        if (turn === 'w') return !isMate && score >= targetCp - cpMargin;
+        else return !isMate && score <= targetCp + cpMargin;
+      }
+      return false;
+    });
+
+    return finalMoves;
   }
 
   async stop() {
     await this.#stopAndWait();
-    this.#pendingFen = '';
+    this.#pendingPos = null;
     this.isThinking = false;
   }
 
   async stopAndClear() {
-    this.enabled = false;
-    this.loading = false;
-    this.#pendingFen = '';
-    this.analysisLines = [];
-    this.#currentFen = '';
-    this.nps = 0;
+    await this.#stopAndWait();
+    this.loadingPromise?.resolve();
+    this.engineError = null;
+    this.#pendingPos = null;
+    this.engineAnalysis.clear();
+    this.#totalNodes = 0;
+    this.#crashCount = 0;
     this.#currentNps = 0;
 
     // Clear the map
     this.#lineBuffer.clear();
+    this.#mctsNodeBuffer.clear();
 
     // Clear the timeout to prevent memory leaks across cards
     if (this.#updateTimeout) {
@@ -264,15 +658,11 @@ export class EngineStore {
       this.#updateTimeout = null;
     }
 
-    this.#aiRequestPending = false;
-    this.#aiMoveResolver = null;
+    this.#bestMovePromise?.resolve('');
 
-    if (this.isThinking && stockfishWorker) {
-      stockfishWorker.postMessage('stop');
-      // DO NOT manually unlock here. We let the 'bestmove' message
-      // hit _handleEngineMessage, which will call _parseBestMove and unlock.
+    if (this.isThinking) {
+      this.#sendUci('stop');
     } else {
-      // Fallback: only unlock if we weren't thinking anyway
       this.#unlockEngine();
       this.isThinking = false;
     }
@@ -282,9 +672,15 @@ export class EngineStore {
     this.stopAndClear();
     if (this.#updateTimeout) clearTimeout(this.#updateTimeout);
 
-    // Detach this instance's message listener from the global worker
-    if (stockfishWorker) {
-      stockfishWorker.onmessage = null;
+    if (this.#useNative) {
+      delete (window as any).receiveUciMessage;
+    } else {
+      const sharedWorker = (window as any).__CHESS_WORKER__;
+      if (sharedWorker) {
+        // Disconnect the old Svelte instance so it stops receiving reactivity updates
+        sharedWorker.onmessage = null;
+        sharedWorker.onerror = null;
+      }
     }
   }
 
@@ -305,203 +701,369 @@ export class EngineStore {
 
   async #stopAndWait() {
     if (this.isThinking) {
-      stockfishWorker?.postMessage('stop');
+      this.#sendUci('stop');
       await this.#idlePromise; // Wait until _parseBestMove unlocks it
     }
   }
 
-  #performAiSearch(fen: string, elo: number, moveTime: number, resolve: (san: string) => void) {
-    this.#aiMoveResolver = resolve; // Store the resolver for _parseBestMove to use
+  #performAiSearch(
+    pos: EnginePosition,
+    moveTime: number = this.analysisThinkingTime,
+    elo: number = this.#aiElo,
+  ) {
     /**
      * Keep elo value within default stockfish UCI_Elo min/max values
      * min 1320; max 3190
      */
+
+    const MIN_ELO = 1320;
+    const MAX_ELO = 3190;
+    const MIN_TEMP = 0.0;
+    const MAX_TEMP = 2.0;
+
     const clamp = (val: number, min: number, max: number) => Math.min(Math.max(val, min), max);
-    const clampedElo = clamp(elo, 1320, 3190);
+    const clampedElo = clamp(elo, MIN_ELO, MAX_ELO);
 
     // Trick the buffer into accepting info lines for this position
-    this.#currentFen = fen;
-    this.evalFen = fen;
+    this.#currentPos = pos;
+    this.#pendingPos = null; // Clear queue
+
+    this.#lineBuffer.clear();
+    this.#mctsNodeBuffer.clear();
+    this.#currentNps = 0;
+    this.#totalNodes = 0;
+
+    this.#lastInfoUpdate = 0; // immediate ui update
+
+    this.#scheduleUpdate();
+
     this.isThinking = true;
     this.#lockEngine();
 
     // Configure Engine for "Human" play.
-    stockfishWorker?.postMessage(`setoption name MultiPV value 1`);
-    stockfishWorker?.postMessage(`setoption name UCI_LimitStrength value true`);
-    stockfishWorker?.postMessage(`setoption name UCI_Elo value ${clampedElo}`);
+    this.#sendUci(`setoption name MultiPV value 1`);
+
+    if (this.#boardMode === 'AI') {
+      if (!this.isMCTS) {
+        this.#sendUci(`setoption name UCI_LimitStrength value true`);
+        this.#sendUci(`setoption name UCI_Elo value ${clampedElo}`);
+      } else {
+        const percentage = (clampedElo - MIN_ELO) / (MAX_ELO - MIN_ELO);
+        const temperature = MAX_TEMP - percentage * (MAX_TEMP - MIN_TEMP);
+        this.#sendUci(`setoption name Temperature value ${temperature}`);
+      }
+    }
 
     // Start Search
-    stockfishWorker?.postMessage(`position fen ${fen}`);
-    stockfishWorker?.postMessage(`go movetime ${moveTime}`);
-  }
+    this.#setPositionCommand(pos);
+    this.#sendUci(`setoption name MultiPV value 1`);
 
-  #resetEngineStrength() {
-    // IMPORTANT: Turn off limits so normal analysis is accurate again
-    stockfishWorker?.postMessage(`setoption name UCI_LimitStrength value false`);
-    stockfishWorker?.postMessage(`setoption name MultiPV value ${this.multipv}`);
+    if (this.isMCTS) {
+      this.#sendUci('go infinite');
+      if (this.#analysisTimeout) clearTimeout(this.#analysisTimeout);
+      this.#analysisTimeout = setTrackedTimeout(() => {
+        if (this.isThinking) this.#sendUci('stop');
+      }, moveTime);
+    } else {
+      this.#sendUci(`go movetime ${moveTime}`);
+    }
   }
 
   #processPending() {
-    if (!stockfishWorker) {
-      return;
-    }
+    if (!this.#pendingPos) return;
 
-    if (!this.#pendingFen) return;
+    const pos = this.#pendingPos;
+    this.#pendingPos = null; // Clear queue
+    this.#currentPos = pos;
 
-    const fen = this.#pendingFen;
-    this.#pendingFen = ''; // Clear queue
-
-    this.#currentFen = fen;
-    this.evalFen = fen;
-    const tempChess = new Chess(fen);
+    const tempChess = new Chess(this.#currentFen);
     this.#currentFenLegalMoves = tempChess.moves().length || 1;
 
-    this.analysisLines = []; // Clear old lines
-    this.nps = 0;
+    // Reset everything first
+    this.#lineBuffer.clear();
+    this.#mctsNodeBuffer.clear();
     this.#currentNps = 0;
-    this.#lineBuffer.clear(); // Clear buffer
-    // Reset the throttle timer.
-    this.#lastInfoUpdate = 0;
+    this.#totalNodes = 0;
 
-    if (this.#updateTimeout) {
-      clearTimeout(this.#updateTimeout);
-      this.#updateTimeout = null;
+    // Pre-load the buffers if cache exists
+    const cached = this.engineAnalysis.get(this.#currentFen);
+    if (cached) {
+
+      // Seed the buffers with the mature cached lines
+      for (const line of cached.lines) {
+        this.#lineBuffer.set(line.id, { ...line });
+
+        if (this.isMCTS && line.firstMove) {
+          const uci = line.firstMove.from + line.firstMove.to;
+          this.#mctsNodeBuffer.set(uci, { nodes: line.nodes, policy: line.policy || 0 });
+        }
+      }
+      this.#totalNodes = cached.totalNodes ?? 0;
     }
-
+    this.#lastInfoUpdate = 0; // immediate ui update
     this.isThinking = true;
     this.#lockEngine();
 
     // Send commands
-    stockfishWorker.postMessage(`position fen ${fen}`);
-    stockfishWorker.postMessage(`setoption name MultiPV value ${this.multipv}`);
-    stockfishWorker.postMessage(`go movetime ${this.analysisThinkingTime * 1000}`);
+    this.#setPositionCommand(pos);
+    this.#sendUci(`setoption name MultiPV value ${this.engineMultiPv}`);
+    this.#sendUci(`go infinite`); // go movetime wont work for live stats with mcts
+
+    // Manage the time limit on the Svelte side
+    if (this.#analysisTimeout) clearTimeout(this.#analysisTimeout);
+    this.#analysisTimeout = setTrackedTimeout(() => {
+      if (this.isThinking) {
+        this.#sendUci('stop');
+      }
+    }, this.analysisThinkingTime);
   }
 
   #delay(ms: number) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    return new Promise<void>((resolve) => setTrackedTimeout(resolve, ms));
   }
 
-  async #initWorker(fen?: string): Promise<void> {
-    // STATE 1: Worker is already fully loaded and ready
-    if (stockfishWorker && initPromise) {
-      stockfishWorker.onmessage = (event) => this.#handleEngineMessage(event);
-      this.loading = false;
-      if (fen) this.analyze(fen);
-      return;
-    }
+  async #spawnBestWorker(): Promise<Worker> {
+    return new Promise((resolve) => {
+      this.activeEngineType = 'WASM-Lite';
+      const testWorker = new Worker(stockfishLiteSingleUrl);
+      let isResolved = false;
 
-    // STATE 2: Worker is currently loading from a previous card
-    if (initPromise && !workerReady) {
-      this.loading = true;
-      try {
-        await initPromise; // Wait for Card A's boot to finish
-        // Now that it's ready, hijack the listener for Card B
-        if (stockfishWorker) {
-          stockfishWorker.onmessage = (event) => this.#handleEngineMessage(event);
-        }
-        this.loading = false;
-        if (fen) this.analyze(fen);
-      } catch (err) {
-        // If the background load failed, let the component handle it
-        throw err;
-      }
-      return;
-    }
+      // Catch the asynchronous CSP 'fetch' error
+      testWorker.onerror = () => {
+        if (isResolved) return;
+        isResolved = true;
 
-    // STATE 3: Fresh Boot
-    initPromise = new Promise((resolve, reject) => {
-      try {
-        this.loading = true; // Set loading state immediately
-        workerReady = false;
+        console.groupCollapsed('AnkiChess: Expected Engine Fallback (Click to expand)');
+        console.warn('The CSP "refused to connect" error above is normal on newer Anki versions.');
+        console.info(
+          'Anki blocks WebAssembly compilation. Gracefully falling back to the ASM engine.',
+        );
+        console.groupEnd();
 
-        if (!stockfishWorker) {
-          stockfishWorker = new Worker(stockfishWorkerUrl);
-        }
+        testWorker.terminate();
+        this.activeEngineType = 'ASM';
+        resolve(new Worker(stockfishAsmUrl));
+      };
 
-        // Handle both initialization errors and runtime crashes
-        stockfishWorker.onerror = (err) => {
-          console.error('Stockfish Worker Crashed:', err);
-          this.#handleEngineCrash(); // Trigger recovery
+      // If the worker responds, it bypassed the CSP successfully (e.g., AnkiDroid)
+      testWorker.onmessage = () => {
+        if (isResolved) return;
+        isResolved = true;
+        // Resolve the successful WASM worker.
+        // (The caller will overwrite onmessage to handle the main logic)
+        resolve(testWorker);
+      };
 
-          // If we are still in the init phase, reject the promise
-          if (initPromise) {
-            initPromise = null;
-            reject(new Error('Worker failed: ' + err.message));
-          }
-        };
-        stockfishWorker.onmessage = (e) => {
-          const msg = e.data;
+      // Ping the worker to force a response or a crash
+      testWorker.postMessage('uci');
+    });
+  }
 
-          // Catch specific "unreachable" or WASM errors sent via message if any
-          if (
-            typeof msg === 'string' &&
-            (msg.includes('RuntimeError') || msg.includes('unreachable'))
-          ) {
-            this.#handleEngineCrash();
+  async #initWorker(pos: EnginePosition): Promise<void> {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+
+    promise.finally(() => {
+      this.loadingPromise = null;
+      this.analyse(this.#pendingPos ?? pos);
+    });
+
+    this.loadingPromise = { promise, resolve, reject };
+
+    const idx = this.activeEngineIndex;
+    const addonReady = (window as any).__ANKI_DECKS__ || (window as any).ANKI_CHESS_NATIVE_READY;
+    this.#useNative =
+      typeof pycmd !== 'undefined' && addonReady && idx >= 0;
+
+    // Determine backend
+    if (this.#useNative) {
+      this.activeEngineType = 'Native';
+
+      // Bind global receiver for Python
+      if (typeof window !== 'undefined') {
+        (window as any).receiveUciMessage = (msg: string) => {
+          if (/^error/i.test(msg)) {
+            this.#handleEngineCrash(msg);
             return;
           }
 
-          if (msg === 'uciok') stockfishWorker?.postMessage('isready');
-          else if (msg === 'readyok') {
-            // Initial load finished
-            // Re-bind the message handler to the CURRENT EngineStore instance
-            stockfishWorker!.onmessage = (event) => this.#handleEngineMessage(event);
-            workerReady = true;
-            this.loading = false;
-            if (fen) this.analyze(fen);
-            resolve();
+          // Catch Engine ID
+          if (msg.startsWith('id name')) {
+            this.#engineName = msg.replace('id name ', '').split('+')[0];
+          } else {
+            // Pass standard analysis/bestmove lines to the main handler
+            this.#handleEngineMessage(msg);
           }
         };
-        stockfishWorker.postMessage('uci');
+      }
+
+      // Boot the engine passing the requested index
+      this.#sendUci(`START:${idx}`);
+      this.#sendUci('uci');
+    } else {
+      // --- Web Worker Boot & Reconnection ---
+      try {
+        let worker = (window as any).__CHESS_WORKER__;
+
+        // Spawn if it doesn't exist
+        if (!worker) {
+          worker = await this.#spawnBestWorker();
+          (window as any).__CHESS_WORKER__ = worker;
+          (window as any).__CHESS_ENGINE_TYPE__ = this.activeEngineType;
+        } else {
+          // Or claim the existing one
+          this.#engineName = `Stockfish.js ${sfVersion.split('.')[0]}`;
+          this.activeEngineType = (window as any).__CHESS_ENGINE_TYPE__ || 'ASM';
+        }
+
+        // Attach the CURRENT Svelte instance's handlers
+        worker.onerror = (err: any) => {
+          console.error('Stockfish Worker Crashed:', err);
+          const msg = err?.message ?? '';
+          this.#handleEngineCrash(msg);
+          this.loadingPromise?.reject?.(new Error('Worker failed'));
+        };
+
+        worker.onmessage = (e: MessageEvent) => {
+          const msg = e.data;
+          if (/^error/i.test(msg) || msg.includes('unreachable')) {
+            this.#handleEngineCrash(msg);
+          } else {
+            this.#handleEngineMessage(msg);
+          }
+          // State Machine: Ping it to verify it's alive and ready
+        };
+
+        // Ping the worker to trigger the uciok -> readyok chain
+        this.#sendUci('uci');
       } catch (e) {
-        initPromise = null;
         reject(e);
       }
-    });
-    return initPromise;
+    }
+    return promise;
   }
 
-  #handleEngineCrash() {
-    // Kill the zombie worker
-    if (stockfishWorker) {
-      stockfishWorker.terminate();
-      stockfishWorker = null;
+  #sendUci(cmd: string) {
+    if (this.#useNative && typeof pycmd !== 'undefined') {
+      pycmd(`chessRs:uci:${cmd}`);
+    } else {
+      const sharedWorker = (window as any).__CHESS_WORKER__;
+      if (sharedWorker) {
+        sharedWorker.postMessage(cmd);
+      }
+    }
+  }
+
+  #handleEngineCrash(msg: string) {
+    const sharedWorker = (window as any).__CHESS_WORKER__;
+    if (sharedWorker) {
+      sharedWorker.terminate();
+      delete (window as any).__CHESS_WORKER__;
+      delete (window as any).__CHESS_ENGINE_TYPE__;
     }
 
     // Reset internal flags so the store knows it's no longer running
-    initPromise = null;
     this.isThinking = false;
     this.#unlockEngine(); // Release any promises waiting on _idlePromise
 
     // If an AI move was pending, reject it or handle it
-    if (this.#aiMoveResolver) {
-      this.#aiMoveResolver = null;
-      this.#aiRequestPending = false;
-    }
+    this.#bestMovePromise?.resolve('');
 
     // Update UI state
-    this.loading = false;
+    this.activeEngineType = 'Failed';
 
     // Automatically try to restart if the engine was supposed to be enabled
-    if (this.enabled && this.#currentFen) {
-      console.warn('Attempting to restart engine after crash...');
-      this.analyze(this.#currentFen);
+    if (this.enabled && this.#currentPos) {
+      if (this.#crashCount < 2) {
+        this.engineError = msg;
+        this.#crashCount++;
+        console.warn(`Attempting to restart engine after crash (Attempt ${this.#crashCount})...`);
+        this.analyse(this.#currentPos);
+      } else {
+        console.error('Engine crashed repeatedly. Auto-restart aborted.');
+        this.loadingPromise?.resolve();
+        // Ensure a fallback error message exists if it wasn't caught by the regex
+        if (!this.engineError) {
+          this.engineError = 'Engine crashed repeatedly and failed to recover.';
+        }
+      }
+    } else {
+      this.loadingPromise?.resolve();
     }
   }
 
-  #handleEngineMessage(e: MessageEvent) {
-    const msg = e.data;
-    if (typeof msg !== 'string') return;
+  #handleEngineMessage(msg: string) {
+    if (msg === 'uciok') {
+      this.#crashCount = 0;
+
+      if (this.#useNative) {
+        let combinedCmds: string[] = [];
+        const activeEngine = this.#addonConfig.engines?.[this.activeEngineIndex];
+
+        if (activeEngine?.custom_options) {
+          const customOptions = activeEngine.custom_options as Record<string, { value?: unknown }>;
+          for (const [optName, optData] of Object.entries(customOptions)) {
+            if (optData.value !== undefined && optData.value !== '') {
+              combinedCmds.push(`setoption name ${optName} value ${optData.value}`);
+            }
+          }
+        }
+
+        if (this.isMCTS) {
+          combinedCmds.push(`setoption name VerboseMoveStats value true`);
+          combinedCmds.push(`setoption name LogLiveStats value true`);
+          combinedCmds.push(`setoption name Temperature value 0`);
+        }
+
+        combinedCmds.push('isready');
+
+        // Send as a single payload to bypass Anki bridge drops
+        this.#sendUci(combinedCmds.join('\n'));
+      } else {
+        this.#sendUci('isready');
+      }
+      return;
+    }
+
+    if (msg === 'readyok') {
+      if (this.loadingPromise) {
+        this.loadingPromise?.resolve();
+      }
+      return;
+    }
+
+    // ALWAYS process bestmove to unlock the engine's idle promises
     if (msg.startsWith('bestmove')) {
       this.#parseBestMove(msg);
       return;
     }
 
-    if (!this.enabled) return;
+    // Verbose output for mcts
+    if (msg.startsWith('info string')) {
+      // 1. Catch the Global Root Node count (Always the last line of the dump)
+      const rootMatch = msg.match(/^info string node\s+\(\s*\d+\s*\)\s*N:\s*(\d+)/);
+      if (rootMatch) {
+        this.#totalNodes = parseInt(rootMatch[1], 10);
+        this.#scheduleUpdate(); // Trigger UI update NOW, the batch is complete
+        return;
+      }
 
+      // 2. Catch Individual Move Stats
+      const moveMatch = msg.match(
+        /^info string\s+([a-h][1-8][a-h][1-8][qrbn]?)\s+\(\s*\d+\s*\)\s*N:\s*(\d+).*?\(P:\s*([\d.]+)%\)/,
+      );
+      if (moveMatch) {
+        const moveUci = moveMatch[1];
+        const nodes = parseInt(moveMatch[2], 10);
+        const policy = parseFloat(moveMatch[3]);
+
+        this.#mctsNodeBuffer.set(moveUci, { nodes, policy });
+        // Intentionally NOT calling #scheduleUpdate here to avoid race conditions
+      }
+      return;
+    }
     if (msg.startsWith('info') && msg.includes('pv')) {
       // Only block 'info' if we are explicitly waiting for a 'bestmove'
-      if (this.#pendingFen) return;
+      if (this.#pendingPos) return;
 
       // Parse immediately into the buffer (cheap)
       this.#parseInfoToBuffer(msg);
@@ -511,11 +1073,21 @@ export class EngineStore {
     }
   }
 
+  #setPositionCommand(pos: EnginePosition) {
+    const isDefault = pos.startFen === DEFAULT_POSITION;
+    const moveStr = pos.uciMoves ? ` moves ${pos.uciMoves}` : '';
+
+    if (isDefault) {
+      this.#sendUci(`position startpos${moveStr}`);
+    } else {
+      this.#sendUci(`position fen ${pos.startFen}${moveStr}`);
+    }
+  }
+
   #parseInfoToBuffer(msg: string) {
     // Final safety check: Does this message belong to the FEN
     // the UI is actually displaying right now?
-    if (this.#currentFen !== this.evalFen) return;
-
+    if (!this.#currentPos || this.#pendingPos) return;
     try {
       const parts = msg.split(' ');
 
@@ -526,30 +1098,36 @@ export class EngineStore {
         multipvIndex = parseInt(parts[mpvIdx + 1], 10);
       }
 
-      // Parse Score
-      let scoreRaw = 0;
+      // --- Parse Score ---
+
+      let scoreRaw = 0; // UCI returns mate as +/- score from turn POV
       let isMate = false;
-      let winChance = 50;
+      let winChance = 50; //
 
       const turn = this.#currentFen.split(' ')[1]; // 'w' or 'b'
       const mateIdx = parts.indexOf('mate');
       const cpIdx = parts.indexOf('cp');
 
+      let depth = 0;
+      const depthIdx = parts.indexOf('depth');
+
+      if (depthIdx > -1 && parts[depthIdx + 1]) {
+        depth = parseInt(parts[depthIdx + 1], 10);
+      }
+
       if (mateIdx > -1 && parts[mateIdx + 1]) {
         isMate = true;
         scoreRaw = parseInt(parts[mateIdx + 1], 10);
+        // UCI returns mate as +/- index from turn POV.
+        // So positive integer is 100% win chance and negative is 0.
         const sideToMoveWins = scoreRaw > 0;
-        if (turn === 'w') {
-          winChance = sideToMoveWins ? 100 : 0;
-        } else {
-          winChance = sideToMoveWins ? 0 : 100;
-        }
+        winChance = sideToMoveWins ? 100 : 0;
       } else if (cpIdx > -1 && parts[cpIdx + 1]) {
         scoreRaw = parseInt(parts[cpIdx + 1], 10);
-        const rawWin = convertCpToWinPercentage(scoreRaw);
-        if (turn === 'w') winChance = rawWin;
-        else winChance = 100 - rawWin;
+        winChance = convertCpToWinPercentage(scoreRaw);
       }
+
+      // We normalise to white POV
       const scoreNormalized = turn === 'w' ? scoreRaw : -scoreRaw;
 
       // Parse PV (Moves)
@@ -566,6 +1144,13 @@ export class EngineStore {
         this.#currentNps = parseInt(parts[npsIdx + 1], 10);
       }
 
+      // Parse nodes for the current line
+      let nodes = 0;
+      const nodesIdx = parts.indexOf('nodes');
+      if (nodesIdx > -1 && parts[nodesIdx + 1]) {
+        nodes = parseInt(parts[nodesIdx + 1], 10);
+      }
+
       // Update Analysis Line
       const newLine: AnalysisLine = {
         id: multipvIndex,
@@ -576,10 +1161,9 @@ export class EngineStore {
         pvRaw,
         pvSan: '', // Defer parsing
         firstMove: null, // Defer parsing
+        nodes,
+        depth,
       };
-
-      // GUARD: mid-parse race conditions
-      if (this.#currentFen !== this.evalFen) return;
 
       // STORE IN BUFFER instead of state
       this.#lineBuffer.set(multipvIndex, newLine);
@@ -591,64 +1175,88 @@ export class EngineStore {
 
   #flushBuffer() {
     // clear buffer for Immediate UI update
-    untrack(() => {
-      // Convert Map values to array and sort by ID
-      const lines = Array.from(this.#lineBuffer.values()).sort((a, b) => a.id - b.id);
+    // Convert Map values to array and sort by ID
+    let lines = Array.from(this.#lineBuffer.values()).sort((a, b) => a.id - b.id);
 
-      // --- Perform expensive SAN conversion only on flushed lines ---
+    // --- FILTERING LOGIC ---
+    if (this.isMCTS) {
       for (const line of lines) {
-        if (!line.pvRaw || line.pvSan || !this.#currentFen) continue; // Skip if empty or already parsed
-        const sanMoves: string[] = [];
-        const tempChess = new Chess(this.#currentFen);
-        const rawMoves = line.pvRaw.split(' ');
-        let firstMoveData = null;
-
-        for (const uci of rawMoves) {
-          if (uci.length < 4) break;
-          const from = uci.substring(0, 2) as Square;
-          const to = uci.substring(2, 4) as Square;
-          const promotion = uci.length > 4 ? uci.substring(4, 5) : undefined;
-
-          try {
-            const m = tempChess.move({ from, to, promotion });
-            if (m) {
-              sanMoves.push(m.san);
-              if (!firstMoveData) {
-                firstMoveData = { from, to, san: m.san };
-              }
-            }
-          } catch (err) {
-            break;
+        if (line.pvRaw) {
+          const rootMoveUci = line.pvRaw.split(' ')[0];
+          if (this.#mctsNodeBuffer.has(rootMoveUci)) {
+            const stats = this.#mctsNodeBuffer.get(rootMoveUci)!;
+            line.nodes = stats.nodes;
+            line.policy = stats.policy;
           }
         }
-        line.pvSan = sanMoves.join(' ');
-        line.firstMove = firstMoveData;
       }
-      // ------------------------------------------------------------------
+    } else {
+      // Standard Stockfish behavior: slice to user's requested amount
+      lines = lines.slice(0, this.engineMultiPv);
+    }
+    // -----------------------
+    // --- Perform expensive SAN conversion only on flushed lines ---
 
-      this.analysisLines = lines;
-      this.nps = this.#currentNps;
+    const tempChess = new Chess(); // Instantiated OUTSIDE the loop
 
-      // Mark the time and clear the timeout handle
-      this.#lastInfoUpdate = performance.now();
-      this.#updateTimeout = null;
+    for (const line of lines) {
+      if (!line.pvRaw || line.pvSan) continue; // Skip if empty or already parsed
+      const sanMoves: string[] = [];
+      // Reset the board state for each line instead of allocating new memory
+      const rawMoves = line.pvRaw.split(' ');
+      let firstMoveData = null;
+      tempChess.load(this.#currentFen);
+
+      for (const uci of rawMoves) {
+        if (uci.length < 4) break;
+        const from = uci.substring(0, 2) as Square;
+        const to = uci.substring(2, 4) as Square;
+        const promotion = uci.length > 4 ? uci.substring(4, 5) : undefined;
+        try {
+          const m = tempChess.move({ from, to, promotion });
+          if (m) {
+            sanMoves.push(m.san);
+            if (!firstMoveData) {
+              firstMoveData = { from, to, san: m.san };
+            }
+          }
+        } catch (err) {
+          break;
+        }
+      }
+      line.pvSan = sanMoves.join(' ');
+      line.firstMove = firstMoveData;
+    }
+    // ------------------------------------------------------------------
+    this.engineAnalysis.set(this.#currentFen, {
+      lines: [...lines],
+      nps: this.#currentNps,
+      totalNodes: this.#totalNodes,
     });
+
+    // Mark the time and clear the timeout handle
+    this.#lastInfoUpdate = performance.now();
+    if (this.#updateTimeout) {
+      clearTimeout(this.#updateTimeout);
+      this.#updateTimeout = null;
+    }
   }
 
   #scheduleUpdate() {
     // If an update is already queued, we just wait for it to fire.
     if (this.#updateTimeout) return;
-
-    const targetLines = Math.min(this.multipv, this.#currentFenLegalMoves);
+    // The engine can't give more lines than there are legal moves (often 1 in a forced mate)
+    const targetLines = Math.min(this.engineMultiPv, this.#currentFenLegalMoves);
 
     // Wait for all expected lines before pushing first update
-    if (!this.analysisLines.length && this.#lineBuffer.size < targetLines) {
+    const engineAnalysis = this.getCachedAnalysis(this.#currentFen);
+    if (!engineAnalysis?.lines.length && this.#lineBuffer.size < targetLines) {
       return;
     }
 
     const now = performance.now();
     const timeSinceLast = now - this.#lastInfoUpdate;
-    const throttleDelay = 300; // ms
+    const throttleDelay = 500; // ms
 
     if (timeSinceLast > throttleDelay) {
       // --- LEADING EDGE: Update Immediately ---
@@ -660,30 +1268,23 @@ export class EngineStore {
       // to prevent UI freezing.
       const waitTime = throttleDelay - timeSinceLast;
 
-      this.#updateTimeout = window.setTimeout(() => {
+      this.#updateTimeout = setTrackedTimeout(() => {
         if (!this.enabled) return;
         this.#flushBuffer();
       }, waitTime);
     }
   }
 
-  #parseBestMove(msg?: string) {
+  #parseBestMove(msg: string) {
     this.#flushBuffer();
     this.isThinking = false;
     this.#unlockEngine();
-
+    if (this.#analysisTimeout) clearTimeout(this.#analysisTimeout);
     // Intercept for AI Move
-    if (this.#aiMoveResolver && msg) {
+    if (this.#bestMovePromise) {
       const parts = msg.split(' ');
       const bestMoveUci = parts[1];
-      const resolve = this.#aiMoveResolver;
-
-      this.#aiMoveResolver = null;
-      this.#aiRequestPending = false;
-      this.#resetEngineStrength();
-
-      resolve(bestMoveUci);
-      return; // Exit early so we don't trigger pending analysis
+      this.#bestMovePromise.resolve(bestMoveUci);
     }
   }
 }

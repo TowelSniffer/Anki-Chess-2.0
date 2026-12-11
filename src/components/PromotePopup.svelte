@@ -2,15 +2,15 @@
   import type { ChessJsPromotions } from '$Types/ChessStructs';
   import type { GameStore } from '$stores/gameStore.svelte';
   import { handleUserMove } from '$features/chessJs/puzzleLogic';
-  import { pieceSprites } from '$utils/toolkit/pieceSprites';
   import { getContext } from 'svelte';
   import { moveAudio } from '$features/audio/audio';
+  import { spriteSheetImages } from '$utils/toolkit/importAssets';
 
   // Retrieve the instance created by the parent
   const gameStore = getContext<GameStore>('GAME_STORE');
 
   const currentSprite = $derived(
-    pieceSprites[gameStore.config.pieceTheme] || pieceSprites['cburnett'],
+    spriteSheetImages[gameStore.getUserConfig.pieceTheme || 'merida'] ?? spriteSheetImages['merida'],
   );
 
   const turnColor = $derived(gameStore.turn[0]); // 'w' or 'b'
@@ -24,7 +24,7 @@
     const { from, to } = gameStore.pendingPromotion;
 
     handleUserMove(gameStore, from, to, undefined, role);
-    gameStore.customAnimation({ preFen: gameStore.fen, animate: true });
+    // gameStore.customAnimation({ preFen: gameStore.fen, animate: true });
     if (gameStore.currentMove?.from === from && gameStore.currentMove?.to === to)
       moveAudio(gameStore.currentMove);
     gameStore.pendingPromotion = null;

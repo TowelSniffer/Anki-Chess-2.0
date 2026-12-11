@@ -7,48 +7,79 @@
   import EngineAnalysis from '$components/EngineAnalysis.svelte';
   import HelpWrapper from '$components/HelpWrapper.svelte';
   import ErrorPopup from '$components/ErrorPopup.svelte';
-  import SettingsMenu from '$components/SettingsMenu.svelte';
+  import DevMenu from '$components/DevMenu.svelte';
   import TemplateConfig from '$components/TemplateConfig.svelte';
-  import { BOARD_THEMES } from '$utils/themeData';
+  import ShortcutManager from '$components/uiUtility/ShortcutManager.svelte';
+  import EditorSidebar from '$components/EditorSidebar.svelte';
+  import { BOARD_THEMES } from '$features/board/themeData';
 
+  import eruda from 'eruda';
+  import { setContext } from 'svelte';
   import { RenderScan } from 'svelte-render-scan';
   import { userConfig } from '$stores/userConfig.svelte';
 
-  let { rawPgn: initialRawPgn, boardMode: initialBoardMode, userText } = $props();
+  let {
+    rawPgn: initialRawPgn,
+    boardMode: initialBoardMode,
+    userText: initialUserText,
+    chapterIdx: initialChapterIdx = 0,
+    isEditor = false,
+  } = $props();
 
+  // Card creation window shows the chapter sidebar inline; review gets a popup instead.
+  // In dev, add ?review to the URL to preview the review layout.
+  // svelte-ignore state_referenced_locally
+  const isEditorWindow =
+    isEditor || (import.meta.env.DEV && !new URLSearchParams(location.search).has('review'));
+  setContext('IS_EDITOR_WINDOW', isEditorWindow);
+
+  // svelte-ignore state_referenced_locally
+  let boardMode = $state(initialBoardMode);
+  // svelte-ignore state_referenced_locally
+  let userText = $state(initialUserText);
   // svelte-ignore state_referenced_locally
   let rawPgn = $state(initialRawPgn);
   // svelte-ignore state_referenced_locally
-  let boardMode = $state(initialBoardMode);
+  let chapterIdx = $state(initialChapterIdx);
+
+  if (userConfig.opts.webInspector) eruda.init();
 
   let isHelpOpen = $state(false);
+  let showTemplateConfig = $state(false);
+
+  const showInlineSidebar = $derived(isEditorWindow && boardMode === 'Viewer');
 
   let themeColors = $derived(BOARD_THEMES[userConfig.opts.boardTheme] || BOARD_THEMES['wood']);
-  let showDevConfig = $state(false);
 
-  if (import.meta.env.DEV) {
-    window.addEventListener('dev:toggleTemplateConfig', () => {
-      showDevConfig = true;
-    });
-  }
-
-  // Watch the root DOM element for attribute changes (Handles Anki Card Flips)
   $effect(() => {
-    // Expose a direct reactive setter to the global window
+    $inspect(rawPgn);
+  });
+
+  $effect(() => {
     (window as any).updateChessMode = (newMode: string) => {
-      if (boardMode !== newMode) {
-        boardMode = newMode as typeof boardMode;
-      }
+      if (boardMode !== newMode) boardMode = newMode as typeof boardMode;
+      clearStates();
     };
 
     (window as any).updateRawPgn = (newPgn: string) => {
       if (rawPgn !== newPgn) rawPgn = newPgn;
+      clearStates();
     };
 
-    // Cleanup if the component unmounts
+    (window as any).updateUserText = (newText: string) => {
+      if (userText !== newText) userText = newText;
+      clearStates();
+    };
+
+    (window as any).updateChapterIdx = (newIdx: number) => {
+      if (chapterIdx !== newIdx) chapterIdx = newIdx;
+    };
+
     return () => {
       delete (window as any).updateChessMode;
       delete (window as any).updateRawPgn;
+      delete (window as any).updateUserText;
+      delete (window as any).updateChapterIdx;
     };
   });
 
@@ -60,83 +91,121 @@
       document.body.classList.remove('light-theme');
     }
   });
+
+  function clearStates() {
+    if (showTemplateConfig) showTemplateConfig = false;
+    if (isHelpOpen) isHelpOpen = false;
+  }
+
+  function toggleHelp() {
+    if (showTemplateConfig) showTemplateConfig = false;
+    isHelpOpen = !isHelpOpen;
+  }
+
+  function toggleConfig() {
+    if (isHelpOpen) isHelpOpen = false;
+    showTemplateConfig = !showTemplateConfig;
+  }
 </script>
 
 {#if import.meta.env.DEV}
   <RenderScan />
 {/if}
 
-{#if showDevConfig}
+{#if showTemplateConfig}
   <!-- Dark backdrop to dim the rest of the app -->
-  <div style="position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; z-index: 999999;">
-
+  <div
+    style="position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; z-index: 999999;"
+    class="tappable"
+  >
     <!-- 800x600 Modal Container (Matches Python QDialog) -->
-    <div style="width: 800px; height: 600px; max-width: 95vw; max-height: 95vh; background: var(--surface-primary); border-radius: 8px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
-      <TemplateConfig onClose={() => (showDevConfig = false)} />
+    <div
+      style="width: 800px; height: 600px; max-width: 95vw; max-height: 95vh; background: var(--surface-primary); border-radius: 8px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.5);"
+      class="tappable"
+    >
+      <TemplateConfig onClose={clearStates} />
     </div>
-
   </div>
 {/if}
 
 <HelpWrapper bind:isHelpOpen />
-<GameProvider {rawPgn} {boardMode}>
+
+<GameProvider {rawPgn} {boardMode} {chapterIdx}>
+  {#if userConfig.opts.shortcuts}
+    <ShortcutManager
+      onToggleHelp={toggleHelp}
+      onToggleSettings={toggleConfig}
+      onClearStates={clearStates}
+      isModalOpen={showTemplateConfig || isHelpOpen}
+    />
+  {/if}
   <ErrorPopup bind:isHelpOpen />
-  <div id="container" style="--board-light: {themeColors.light}; --board-dark: {themeColors.dark};">
-    {#if boardMode === 'Viewer' || (userConfig.opts.frontText && userText)}
-      <div id="commentBox">
-        {#if userText}
-          <div id="userTextContainer">
-            <div id="textField">{@html userText}</div>
-          </div>
-        {/if}
-        {#if boardMode === 'Viewer'}
-          <div id="sticky-container">
-            <div id="buttons-container">
-              <ButtonsContainer />
-            </div>
-            <div id="analysis-container">
-              <EngineAnalysis />
-            </div>
-          </div>
-          <div id="pgnViewer">
-            <PgnViewer />
-          </div>
-        {/if}
+  <div id="container" class:is-editor={showInlineSidebar} style="--board-light: {themeColors.light}; --board-dark: {themeColors.dark};">
+    <div id="commentBox">
+      <div id="sticky-container">
+        <div id="buttons-container">
+          <ButtonsContainer
+            onOpenSettings={toggleConfig}
+            onOpenHelp={toggleHelp}
+          />
+        </div>
+        <div id="analysis-container">
+          <EngineAnalysis />
+        </div>
       </div>
-    {/if}
+      {#if userText && (boardMode === 'Viewer' || (userConfig.opts.frontText && userText))}
+        <div id="userTextContainer">
+          <div id="textField">{@html userText}</div>
+        </div>
+      {/if}
+      <div id="pgnViewer">
+        <PgnViewer />
+      </div>
+    </div>
     <div id="board-container">
-      <SettingsMenu bind:isHelpOpen />
+      {#if import.meta.env.DEV}
+        <DevMenu />
+      {/if}
       <ChessgroundBoard />
       <PromotePopup />
     </div>
+    {#if showInlineSidebar}
+      <EditorSidebar />
+    {/if}
   </div>
 </GameProvider>
 
 <style lang="scss">
-  $max-width: min(100vw, 1000px);
-  $comment-box-width-calc: calc($max-width - var(--board-size) - calc($max-width * 0.03));
-
-  #container {
+   #container {
     margin: 0;
-    margin-right: 15px;
+    padding: 0px;
     gap: 4px;
-    width: $max-width;
+    width: $app-max-width;
     grid-template-areas: 'one two';
     display: grid;
     grid-template-columns: auto auto;
     grid-template-rows: auto auto;
     justify-content: center;
 
+    /* Expand the layout horizontally when in Editor Mode (landscape layout lives in the media query below) */
+    &.is-editor {
+      max-width: 1750px;
+      width: 100vw;
+      box-sizing: border-box;
+      padding: 0 1rem;
+    }
+
     #commentBox {
       grid-area: one;
       padding: 0px;
-      width: $comment-box-width-calc;
+      width: $app-comment-box-width;
       box-shadow: var(--shadow-main);
       background: var(--surface-primary);
       color: var(--text-primary);
       border: var(--border-thin);
       border-radius: var(--border-radius-global);
       max-height: var(--board-size);
+      max-width: min(calc(var(--board-size) * 0.65), 500px);
       margin-top: 1px;
       overflow: scroll;
       box-sizing: border-box;
@@ -166,7 +235,7 @@
       }
 
       #pgnViewer {
-        font-size: 1.2em;
+        scroll-margin-top: 100px;
         background: var(--surface-primary);
         display: grid;
         grid-template-columns: auto 1fr 1fr; /* 3-column layout */
@@ -175,29 +244,119 @@
     }
     @media (orientation: portrait) {
       #commentBox {
-        width: calc(var(--board-size) + 12px);
-        height: calc(100dvh - var(--board-size) - 14px);
-        margin-left: 1px;
+        width: var(--board-size);
+        height: calc(99dvh - var(--board-size) - 6px);
+        min-height: 200px;
+        max-width: 99dvw;
       }
     }
     #board-container {
       aspect-ratio: 1 / 1;
       contain: layout; /* Helps WebKit keep layout calculations isolated */
-      position: relative;
-      margin: 0 auto;
       grid-area: two;
-      max-width: 600px;
+    }
+  }
+
+  /*
+   * Editor layout (landscape)
+   * A wrapping flex row instead of a fixed grid: when the PGN viewer can't keep at least
+   * $editor-pgn-min-width beside the board + sidebar, it drops onto its own full-width row
+   * underneath them rather than being squeezed.
+   * row-reverse + order keeps the visual order PGN | board | sidebar while making the PGN
+   * viewer the last item, so it is the one that wraps. DOM/tab order is unchanged.
+   * Sizes ($editor-*) and the board-size mixins live in scss/_globals.scss.
+   */
+
+  @media (orientation: landscape) {
+    #container.is-editor {
+      @include editor-board-size;
+
+      display: flex;
+      flex-direction: row-reverse;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: flex-start;
+      gap: $editor-gap;
+      padding-block: $editor-padding-y;
+      /* body is a fixed-height centred box, so scroll here when the PGN viewer wraps below */
+      max-height: 100dvh;
+      overflow-y: auto;
+
+      > :global(#editor-sidebar) {
+        order: 1;
+        flex: 0 0 $editor-sidebar-width;
+        box-sizing: border-box; /* border included, so it's exactly $editor-sidebar-width wide */
+        align-self: stretch; /* match board height */
+        height: auto;
+      }
+
+      #board-container {
+        order: 2;
+        flex: 0 0 auto;
+      }
+
+      #commentBox {
+        order: 3;
+        flex: 1 1 $editor-pgn-min-width;
+        min-width: $editor-pgn-min-width;
+        width: auto;
+        /* When wrapped below: span exactly board + sidebar (the row is centred, so it lines up) */
+        max-width: calc(var(--board-size) + $editor-gap + $editor-sidebar-width);
+        /* When beside the board: stretch to the row height so it matches the board */
+        align-self: stretch;
+        height: auto;
+        margin-top: 0; /* keep top edge flush with the board */
+      }
+    }
+  }
+
+  /* Too narrow for board + sidebar side by side: stack everything like portrait */
+  @media (orientation: landscape) and (max-width: 860px) {
+    #container.is-editor {
+      @include editor-board-size-stacked;
+      flex-direction: column;
+      flex-wrap: nowrap;
+      justify-content: flex-start; /* centring vertically would push overflow above the scroll origin */
+      align-items: center;
+
+      #board-container {
+        order: 1;
+      }
+
+      #commentBox {
+        order: 2;
+        flex: none;
+        width: 100%;
+        min-width: 0;
+      }
+
+      > :global(#editor-sidebar) {
+        order: 3;
+        flex: none;
+        width: 100%;
+        align-self: auto;
+      }
     }
   }
 
   @media (orientation: portrait) {
     #container {
-      margin-right: 0px;
       grid-template-areas:
         'two'
         'one';
       grid-template-columns: auto;
+      grid-template-rows: auto auto;
+      height: 99dvh;
+      align-content: start;
+      max-height: none;
+
+      &.is-editor {
+        grid-template-areas:
+          'two'
+          'one'
+          'three';
+        grid-template-columns: auto;
+      }
     }
   }
 </style>
-

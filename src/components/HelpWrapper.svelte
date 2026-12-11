@@ -17,19 +17,18 @@
 [FEN "2B5/k1K5/8/3N4/8/8/8/8 w - - 1 2"]
 [SetUp "1"]
 
-2. Nb4 {[%EV 100.0]} (2. Ne7 {[%EV 100.0]} Ka8 {[%EV 0.0]} 3. Bb7+ {[%EV 100.0]} Ka7
-{[%EV 0.0]} 4. Nc6# {[%EV 100.0]} (4. Nc8# {[%EV 100.0]})) (2. Nc3 {[%EV 100.0]} Ka8
-{[%EV 0.0]} 3. Bb7+ {[%EV 100.0]} Ka7 {[%EV 0.0]} 4. Nb5# {[%EV 100.0]}) (2. Nb6?!
-{[%EV 50.0]}) (2. Bb7?! {[%EV 50.0]}) Ka8 {[%EV 0.0]} 3. Bb7+ {[%EV 100.0]} Ka7 {EV:
-0.0]} 4. Nc6# {[%EV 100.0]} 1-0
+2. Nb4 (2. Ne7 Ka8 3. Bb7+ Ka7
+4. Nc6# (4. Nc8#)) (2. Nc3 Ka8
+3. Bb7+ Ka7 4. Nb5#) (2. Nb6?!)
+(2. Bb7?!) Ka8 3. Bb7+ Ka7
+4. Nc6# 1-0
 `;
 
   const flippedPuzzlePgn = `
 [FEN "8/7p/p7/1pN1kb2/1P4p1/P1K1P1P1/7P/8 b - - 7 39"]
 [SetUp "1"]
 
-39... Bc8 40. e4 {[%EV 98.6] [%N 49.62% of 164k]} (40. Kd3 {[%EV 98.2] [%N 40.69%
-of 164k]}) *
+39... Bc8 40. e4 (40. Kd3) *
 `; // Define the preset examples
   const demoOptions = [
     {
@@ -39,7 +38,7 @@ of 164k]}) *
         'This uses a 10 Second timer with a 1 second increment. Timer can be disabled by Setting value to zero',
       pgn: puzzlePgn,
       boardMode: 'Puzzle' as BoardModes,
-      configOverride: { flipBoard: false, timer: 10000 },
+      configOverride: { flipPgn: false, timer: 10000 },
     },
     {
       label: 'Mirror',
@@ -48,7 +47,7 @@ of 164k]}) *
         'This uses the Anki Template > Mirror option to randomise colour and orientation on any PGN with no castle rights (castling is asymmetric). Hit the reload icon to see effect',
       pgn: puzzlePgn,
       boardMode: 'Puzzle' as BoardModes,
-      configOverride: { flipBoard: false, timer: 0, mirror: true },
+      configOverride: { flipPgn: false, timer: 0, mirror: true },
     },
     {
       label: 'Flipped',
@@ -56,7 +55,7 @@ of 164k]}) *
       description: 'This utilises the "Flip PGN" option under "Anki Template" options',
       pgn: flippedPuzzlePgn,
       boardMode: 'Puzzle' as BoardModes,
-      configOverride: { flipBoard: true, timer: 0 },
+      configOverride: { flipPgn: true, timer: 0 },
     },
     {
       label: 'Play Vs Engine',
@@ -151,6 +150,6 @@ of 164k]}) *
 
 <style lang="scss">
   button {
-    @include icon-btn(2rem);
+    @include icon-btn(2.2rem);
   }
 </style>

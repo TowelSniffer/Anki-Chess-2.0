@@ -19,20 +19,31 @@ $palette-moss-green: #a5d6a7;
 /* CG Board palette */
 $palette-pass: #2aa146;
 $palette-fail: #d64c4c;
-$palette-perfect: #df4096;
+$palette-perfect: #47a9ba;
+$palette-inac: #FEF08A;
+
+$palette-white-adv: #51cf66;
+$palette-black-adv: #ff6b6b;
 
 /* sizing */
+$board-max-width: 800px;
+$board-max-width-portrait: 600px;
 $board-border-width: 8px;
 $board-border: $board-border-width solid grey;
 $board-size-calc: min(
-  max(calc(100dvh - calc($board-border-width * 2)), 300px),
-  max(calc(100dvw - calc($board-border-width * 2)), 200px),
-  600px
+  max(calc(100dvh - calc($board-border-width * 0.5)), 300px),
+  max(calc(100dvw - calc($board-border-width * 0.5) - 35dvw), 300px),
+  $board-max-width
 );
-$board-square-calc: calc($board-size-calc * 0.125);
+$board-size-calc-portrait: min(
+  max(calc(100dvh - $board-border-width), 300px),
+  max(calc(100dvw - $board-border-width), 200px),
+  $board-max-width-portrait
+);
 
-$button-size-calc: min(45px, $board-square-calc);
-$button-margin-calc: calc($board-square-calc * 0.04);
+$board-square-calc: calc(var(--board-size, 20px) * 0.125);
+
+$button-size-calc: min(40px, $board-square-calc);
 
 /* shadows */
 $shadow-main: 0px 0px 3px 0px black;
@@ -45,6 +56,7 @@ $border-radius-global: 4px;
 
 /* SEMANTIC VARIABLES */
 :root {
+  margin: 0;
   /* Board Themes */
   --board-light: #f0d9b5;
   --board-dark: #b58863;
@@ -65,18 +77,32 @@ $border-radius-global: 4px;
 
   /* Text */
   --text-primary: #d7dee9;
-  --text-muted: #797979;
+  --text-muted: #b8b8b8;
+
+  --color-link: #4bb6c6;
+  --color-link-hover: #a5d6a7;
 
   /* Interaction  Game State */
   --interactive-button-active: #{$palette-green-500};
   --interactive-button-hover: #{$palette-green-500};
   --status-fail: #{$palette-fail};
   --status-pass: #{$palette-pass};
+  --status-inac: #{$palette-inac};
   --status-perfect: #{$palette-perfect};
+
+  --white-adv: #{$palette-white-adv};
+  --black-adv: #{$palette-black-adv};
 
   /* Board Specifics */
   --board-border: #{$board-border};
   --board-size: #{$board-size-calc};
+}
+
+@media (orientation: portrait) {
+  :root {
+    /* Change value for landscape */
+    --board-size: #{$board-size-calc-portrait};
+  }
 }
 
 /* THEMES */
@@ -88,6 +114,9 @@ $border-radius-global: 4px;
 
   --text-primary: #{$palette-light-text};
   --text-muted: #{$palette-light-muted};
+
+  --color-link: #1a6875;
+  --color-link-hover: #557d38;
 
   /* Soften the shadows and borders for light mode */
   --shadow-main: 0px 0px 3px 0px rgba(0, 0, 0, 0.2);
@@ -114,6 +143,12 @@ $border-radius-global: 4px;
   justify-content: space-evenly;
 }
 
+@mixin justify-space-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 @mixin board-square-size {
   height: $board-square-calc;
   width: $board-square-calc;
@@ -138,7 +173,6 @@ $border-radius-global: 4px;
 }
 
 @mixin icon-btn($size: $button-size-calc) {
-  /* remove default button styling */
   background: none;
   border: none;
   padding: 0;
@@ -156,13 +190,22 @@ $border-radius-global: 4px;
 
   width: $size;
   height: $size;
-  @include x-margin($button-margin-calc);
+  @include x-margin(2px);
   box-sizing: border-box;
   transition: background 0.2s;
-  font-size: 1.65rem;
 
   &:focus-visible {
     outline: 1px solid blue;
+  }
+
+  // The mixin's optional parts (.active-toggle, inner spans) are :global, so a component that
+  // doesn't use them gets no "unused CSS selector" warning. The rules stay under the
+  // component's scoped button selector.
+  &:global(.active-toggle),
+  &:active {
+    background-color: var(--interactive-button-active, #e0e0e0);
+    color: var(--surface-primary);
+    @include subtle-shadow(0.7, inset);
   }
 
   &:hover:not(:disabled, .active-toggle) {
@@ -178,4 +221,66 @@ $border-radius-global: 4px;
     opacity: 0.5;
     cursor: not-allowed;
   }
+  // Anki's own webview.css restyles `button[disabled]:hover` (background and bottom border
+  // colour), which showed as the hover fill spilling 1px below the button. Pin both.
+  &:disabled:hover {
+    background-color: var(--surface-primary);
+    border: var(--border-thin);
+  }
+  :global(span) {
+    width: 100%;
+    height: 100%;
+  }
+  :global(span.md-small) {
+    font-size: calc($button-size-calc * 0.5);
+    @include flex-center;
+  }
+  :global(span.md-large) {
+    font-size: calc($button-size-calc * 0.7);
+    @include flex-center;
+  }
 }
+
+/*
+ * COMPONENT LAYOUT TOKENS
+ * Declared here rather than at the top of each component's <style> block: dependency-cruiser
+ * (npm run check:deps) parses .svelte files with Svelte's plain-CSS parser, which rejects
+ * top-level $variables and Sass interpolation. This file is injected into every component
+ * (vite additionalData), so components can use these directly.
+ */
+
+/* App.svelte */
+$app-max-width: min(100vw, 1300px);
+$app-comment-box-width: calc($app-max-width - var(--board-size) - calc($app-max-width * 0.01));
+
+/* App.svelte editor layout (card creation window, landscape) */
+$editor-sidebar-width: 450px;
+$editor-pgn-min-width: 360px; /* below this the PGN viewer wraps under the board + sidebar */
+$editor-padding: 1rem;
+$editor-gap: 4px;
+$editor-padding-y: 5px; /* room for the board/panel shadows, which overflow-y would otherwise clip */
+
+/* Board sized so board + sidebar always fit on one row */
+@mixin editor-board-size {
+  --board-size: min(
+    max(calc(100dvh - #{$editor-padding-y * 2} - 4px), 300px),
+    max(calc(100vw - #{$editor-sidebar-width} - #{$editor-padding * 2} - #{$editor-gap * 2} - 4px), 300px),
+    #{$board-max-width}
+  );
+}
+
+/* Stacked editor layout (too narrow for board + sidebar side by side) */
+@mixin editor-board-size-stacked {
+  --board-size: min(
+    max(calc(100dvh - #{$editor-padding-y * 2} - 4px), 300px),
+    max(calc(100vw - #{$editor-padding * 2} - 4px), 300px),
+    #{$board-max-width}
+  );
+}
+
+/* HelpModal.svelte */
+$help-sidebar-width: 200px;
+
+/* CustomInputs.svelte */
+$input-trigger-padding: 0.3rem 0.5rem;
+

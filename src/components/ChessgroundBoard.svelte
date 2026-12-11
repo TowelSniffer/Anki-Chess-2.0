@@ -3,23 +3,18 @@
   import '$scss/_components/_chessground.scss';
 
   import type { PuzzleScored } from '$Types/ChessStructs';
-  import type { GameStore } from '$stores/gameStore.svelte';
+  import { GameStore } from '$stores/gameStore.svelte';
   import type { EngineStore } from '$stores/engineStore.svelte';
   import type { TimerStore } from '$stores/timerStore.svelte';
 
-  import { getContext, untrack, onDestroy } from 'svelte';
+  import { getContext } from 'svelte';
   import { spring } from 'svelte/motion';
-  import { updateBoard } from '$features/board/boardAnimation';
-  import { pieceSprites } from '$utils/toolkit/pieceSprites';
 
   // Global Stores
   const gameStore = getContext<GameStore>('GAME_STORE');
   const engineStore = getContext<EngineStore>('ENGINE_STORE');
   const timerStore = getContext<TimerStore>('TIMER_STORE');
-
-  onDestroy(() => {
-    if (flashState) flashState = null;
-  });
+  import { spriteSheetImages } from '$utils/toolkit/importAssets';
 
   // Map logical strings for border, divider and flash
   const THEME_COLORS: Record<string, string> = {
@@ -47,10 +42,10 @@
 
   // --- Piece Theme ---
 
-  const config = $derived(gameStore.config);
+  const config = $derived(gameStore.getUserConfig);
 
   // Reactively fetch the selected theme dictionary
-  const currentSprite = $derived(pieceSprites[config.pieceTheme] || pieceSprites['merida']);
+  const currentSprite = $derived(spriteSheetImages[config.pieceTheme || 'merida']);
 
   // --- Board State ---
 
@@ -59,10 +54,9 @@
   const isStudyMode = $derived(gameStore.boardMode === 'Study');
   const isViewerMode = $derived(gameStore.boardMode === 'Viewer');
   const isAiMode = $derived(gameStore.boardMode === 'AI');
-  const isScoredMode = $derived(isPuzzleMode || isStudyMode);
 
   // Puzzle state
-  const puzzleInProgress = $derived(isPuzzleMode && !gameStore.isPuzzleComplete);
+  const puzzleInProgress = $derived(!gameStore.isPuzzleComplete);
   const puzzleCompleteAndScored = $derived(gameStore.isPuzzleComplete && !!gameStore.puzzleScore);
   const isRandomPuzzle = $derived(config.randomOrientation && isPuzzleMode);
 
@@ -105,7 +99,9 @@
 
   const barDividerColor = $derived.by(() => {
     const color = !isViewerMode
-      ? gameStore.isPuzzleComplete ? boardBorderColor : 'grey'
+      ? gameStore.isPuzzleComplete
+        ? boardBorderColor
+        : 'grey'
       : gameStore.puzzleScore
         ? gameStore.puzzleScore
         : 'divider';
@@ -114,84 +110,101 @@
 
   const dividerSpring = spring(50, {
     stiffness: 0.1,
-    damping: 0.5,
+    damping: 0.7,
+  });
+
+  const diagEval = $derived.by(() => {
+    const commentDiag = gameStore.currentMove
+      ? gameStore.currentMove.commentDiag
+      : gameStore.rootGame?.gameComment;
+
+    if (!commentDiag) return null;
+
+    const evMatch = commentDiag.eval;
+    if (!evMatch) return null; // null (not false) so `diagEval ?? cachedEval` falls back
+    let noarmalisedPercent = null;
+    if (evMatch[0] === '#') {
+      // Mate: #+ is White win (100%), #- is Black win (0%)
+      noarmalisedPercent = evMatch.includes('-')
+        ? gameStore.orientation === 'black'
+          ? 0
+          : 100
+        : gameStore.orientation === 'black'
+          ? 100
+          : 0;
+    } else {
+      // Standard: "[%eval 0.35]"
+      // Centipawns: Convert to ~Win % using logistic curve
+      const cp = parseFloat(evMatch) * 100;
+      noarmalisedPercent = 50 + 50 * Math.tanh(cp / 290);
+      noarmalisedPercent =
+        gameStore.orientation === 'white' ? 100 - noarmalisedPercent : noarmalisedPercent;
+    }
+    if (typeof noarmalisedPercent !== 'number') return null;
+
+    return noarmalisedPercent;
   });
 
   let cachedEval: number = 50;
-  const commentDiag = $derived(
-    (gameStore.currentMove?.commentDiag?.eval ?? gameStore.currentMove?.commentDiag?.EV)
-      ? gameStore.currentMove?.commentDiag
-      : false,
-  );
-
   const visualDivider: number = $derived.by(() => {
-    if (timerStore.visible) {
-      // A) Timer
+    const isEngineEval = isViewerMode && engineStore.engineAnalysis.has(gameStore.fen);
+    const isTimerMode = timerStore.visible;
+    const isPgnEval = !engineStore.enabled && typeof diagEval === 'number';
+
+    if (isTimerMode) {
+      // A) Timer percent
       return timerStore.percent;
-    } else if (!engineStore.enabled && commentDiag) {
-      // B) %eval
+    } else if (isEngineEval) {
+      // B) Engine eval
+      const lines = engineStore.engineAnalysis.get(gameStore.fen)?.lines ?? [];
+      const bestLine = lines.find((l) => l.id === 1);
 
-      const evMatch = commentDiag?.EV;
-      const cpMatch = commentDiag?.eval;
+      let evalPercent = diagEval ?? cachedEval;
 
-      if (evMatch) {
-        // Custom: "EV: 27.6%"
-        const winPercent = parseFloat(evMatch);
-
-        // Normalise to perspective of board rotation
-        cachedEval =
-          gameStore.orientation[0] === gameStore.currentMove?.turn ? 100 - winPercent : winPercent;
-        return cachedEval;
-      } else if (cpMatch) {
-        if (cpMatch[0] === '#') {
-          // Mate: #+ is White win (100%), #- is Black win (0%)
-          const winPercent = cpMatch.includes('-') ? 0 : 100;
-          cachedEval = winPercent; // Save state
-        } else {
-          // Standard: "[%eval 0.35]"
-          // Centipawns: Convert to ~Win % using logistic curve
-          const cp = parseFloat(cpMatch) * 100;
-          const winPercent = 50 + 50 * Math.tanh(cp / 290);
-          cachedEval = winPercent; // Save state
-        }
-        cachedEval = gameStore.orientation === 'black' ? cachedEval : 100 - cachedEval;
-      } else {
-        cachedEval = 50;
-      }
-    } else if (engineStore.enabled) {
-      // C) Engine eval
-      let evalPercent = cachedEval;
-      const bestLine = engineStore.analysisLines.find((l) => l.id === 1);
       if (bestLine) {
-        evalPercent = bestLine.winChance;
-        cachedEval = gameStore.orientation === 'black' ? evalPercent : 100 - evalPercent;
-      } else {
-        if (gameStore.isDraw) {
-          evalPercent = 50;
-        } else if (gameStore.isCheckmate) {
-          evalPercent = gameStore.turn === gameStore.orientation[0] ? 100 : 0;
-        }
-        cachedEval = evalPercent;
+        // normalize winChance to board orientation
+        evalPercent =
+          gameStore.orientation[0] === gameStore.turn
+            ? 100 - bestLine.winChance
+            : bestLine.winChance;
       }
+      cachedEval = evalPercent;
+    } else if (isPgnEval) {
+      // C) %eval PGN diag
+      cachedEval = diagEval;
+    } else if (gameStore.isCheckmate) {
+      cachedEval = gameStore.turn === gameStore.orientation[0] ? 100 : 0;
+    } else if (isViewerMode && engineStore.enabled) {
+      // The engine has nothing for this position: it hasn't reported yet (just after a
+      // move), or it is paused and never analysed it. Use the eval saved on the move if
+      // there is one, otherwise keep the bar where it is rather than dropping to the middle.
+      if (typeof diagEval === 'number') cachedEval = diagEval;
+    } else {
+      cachedEval = 50;
     }
-    // Fallback: Hold the last known value while the opacity transition finishes
-    // Normalize for "white" POV
+    // Hold the last known value while the opacity transition finishes
     return cachedEval;
   });
 
   // analysisMode class for board
   const analysisMode = $derived(
-    visualDivider !== null && (engineStore.enabled || commentDiag) && (isViewerMode || isAiEval),
+    gameStore.isCheckmate ||
+      gameStore.isDraw ||
+      (isViewerMode
+        ? typeof diagEval === 'number' ||
+          engineStore.enabled ||
+          engineStore.engineAnalysis.has(gameStore.fen)
+        : isAiEval),
   );
 
   // borderFlash class for board
-  const borderFlash = $derived(isScoredMode && flashState);
+  const borderFlash = $derived(flashState);
 
   // --- REACTIVE LOGIC ---
 
-  $effect(() => {
-    $inspect(flashState)
-  });
+  // $effect(() => {
+  //   $inspect(diagEval);
+  // });
 
   // Sync the Spring to derived visualDivider
   let shouldHardSpring = false;
@@ -201,37 +214,21 @@
     // Timer handles its own animation
     if (timerStore.visible) return;
 
-    const isAnalysis = engineStore.enabled || !!commentDiag || isAiEval;
-    const isInitialActivation = isAnalysis && !shouldHardSpring;
+    const isInitialActivation = isViewerMode && analysisMode && !shouldHardSpring;
     dividerSpring.set(visualDivider, { hard: !!isInitialActivation });
 
-    shouldHardSpring = isAnalysis;
+    shouldHardSpring = analysisMode;
   });
 
   // Direct DOM mutation
   let evalFillNode: HTMLDivElement | undefined = $state();
   $effect(() => {
-    if (!evalFillNode) return;
+    // GUARD: Check if node exists AND is still physically in the document
+    if (!evalFillNode || !evalFillNode.isConnected) return;
     let scale = (timerStore.visible ? visualDivider : $dividerSpring) / 100;
 
     // Calculate percentage in JS, apply directly to the node
     evalFillNode.style.transform = `translate3d(0, ${-100 + scale * 100}%, 0)`;
-  });
-
-  // Handle Puzzle Completion Side-Effects (Timer/Drag cancel)
-  $effect(() => {
-    const puzzleComplete = gameStore.isPuzzleComplete;
-    if (!config.autoAdvance || isViewerMode) return;
-    if (puzzleComplete) {
-      gameStore.setTrackedTimeout(showViewer, 300);
-    }
-  });
-
-  // Move & Custom Animation an Handler
-  $effect(() => {
-    // Check if cg fen is up to date with gameStore fen
-    const shouldHandleMove = gameStore.fen.split(' ')[0] !== gameStore.cg?.getFen();
-    shouldHandleMove && updateBoard(gameStore);
   });
 
   // A) : Handle Mistakes (Flash Red)
@@ -244,16 +241,17 @@
   // B) : Handle Timeout (Flash Red)
   $effect(() => {
     const timerFlash = timerStore.isOutOfTime;
-    const timerAdvance = untrack(() => config.timerAdvance);
     if (timerFlash) {
       triggerFlash('fail');
-      if (timerAdvance) showViewer();
     }
   });
   // C) : Handle Puzzle Complete flash
+  let cachedScore: PuzzleScored = null;
   $effect(() => {
     const currentScore = gameStore.puzzleScore;
     if (puzzleCompleteAndScored && currentScore) {
+      if (cachedScore === currentScore) return;
+      cachedScore = currentScore;
       triggerFlash(currentScore);
     }
   });
@@ -264,9 +262,8 @@
 
   // trigger CSS animation replay
   function triggerFlash(type: PuzzleScored) {
-    requestAnimationFrame(() => {
-      flashState = mapColor(type) as PuzzleScored;
-    });
+    if (!gameStore.rootGame) return;
+    flashState = mapColor(type) as PuzzleScored;
   }
 
   function trackSlectedPiece(): void {
@@ -275,29 +272,17 @@
      * to the against the new value in select:
      */
     const cgStateSelected = gameStore.cg?.state.selected;
-
-    gameStore.lastSelected = cgStateSelected;
+    gameStore.cgSelected = cgStateSelected;
   }
 
   function handleWheel(e: WheelEvent): void {
     // e.preventDefault();
     if (e.deltaY < 0) {
       // Scroll Up
-      gameStore.next();
+      gameStore.prev();
     } else {
       // Scroll Down
-      gameStore.prev();
-    }
-  }
-
-  function showViewer(): void {
-    if (!config.autoAdvance || isViewerMode) return;
-    if (typeof pycmd !== 'undefined') {
-      pycmd('ans');
-    } else if (typeof AnkiDroidJS !== 'undefined') {
-      showAnswer();
-    } else {
-      (window as any)?.updateChessMode('Viewer');
+      gameStore.next();
     }
   }
 </script>
@@ -331,7 +316,7 @@
       id="board"
       role="application"
       aria-label="Chess Board"
-      class="tappable"
+      class:tappable={!gameStore.viewOnly}
       use:gameStore.loadCgInstance
       onpointerdown={trackSlectedPiece}
       onwheel={isViewerMode ? handleWheel : null}
@@ -470,7 +455,7 @@
     cursor: pointer;
     position: relative; /* Required for z-index to work reliably */
     z-index: 7;
-    @include border-shadow(black);
+    outline: 1px solid #708090;
     border-radius: 4px;
 
     &.view-only {

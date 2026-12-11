@@ -1,66 +1,228 @@
 import type { BoardModes } from '$Types/ChessStructs';
-import { mount } from 'svelte';
+import { mount, unmount } from 'svelte';
 import App from './App.svelte';
 import TemplateConfig from '$components/TemplateConfig.svelte';
+import GeneralSettings from '$components/GeneralSettings.svelte';
 import HelpWrapper from '$components/HelpWrapper.svelte';
 import '$scss/app.scss';
-import { devPgn, devBoardMode, devText } from '$configs/defaults';
+import { devPgn, devBoardMode, devText } from '$utils/configs/defaults';
+import { getPgnTagValue } from '$features/pgn/pgnParsing';
 
-// The logic to mount the app
 const mountApp = () => {
-  const target = document.getElementById('chessRs-root');
-  if (!target) return;
+  // Locate Anki's card markers for data harvesting
+  const ankiMarker = document.getElementById('chessRs-root');
 
-  // Prevent double mounting on the EXACT same element
-  if (target.hasAttribute('data-mounted')) {
-      // Retained DOM: If the answer marker is here, ensure UI updates
-      if (document.getElementById('chessRs-isAnswer') && window.updateChessMode) {
-          window.updateChessMode('Viewer');
-      }
-      return;
-  }
-  target.setAttribute('data-mounted', 'true');
-
-  // Check if we are in the Python Addon Settings Webview
-  if (target.getAttribute('data-mode') === 'addon-settings') {
-    mount(TemplateConfig, { target });
+  // GUARD: If the current card layout does not have your anchor div,
+  // the user has switched note types. Purge the app from the screen immediately.
+  if (!ankiMarker) {
+    completeSelfDestruct();
     return;
   }
 
-  if (target.getAttribute('data-mode') === 'addon-about') {
+  // Check if we are in the Python Addon Settings Webview
+  if (ankiMarker.getAttribute('data-mode') === 'addon-settings') {
+    mount(TemplateConfig, { target: ankiMarker });
+    return;
+  }
+
+  if (ankiMarker.getAttribute('data-mode') === 'addon-general-settings') {
+    mount(GeneralSettings, { target: ankiMarker });
+    return;
+  }
+
+  if (ankiMarker.getAttribute('data-mode') === 'addon-about') {
     mount(HelpWrapper, {
-      target,
-      props: { isHelpOpen: true, isStandalone: true }
+      target: ankiMarker,
+      props: { isHelpOpen: true, isStandalone: true },
+    });
+    return;
+  }
+
+  if (ankiMarker.getAttribute('data-mode') === 'pgn-editor') {
+    const editorPgn = (window as any).__EDITOR_PGN__ ?? `*`;
+
+    mount(App, {
+      target: ankiMarker,
+      props: {
+        rawPgn: editorPgn,
+        boardMode: 'Viewer',
+        userText: '',
+        chapterIdx: window.__EDITOR_CHAPTER__ ?? 0,
+        isEditor: true,
+      },
     });
     return;
   }
 
   const textDiv = document.getElementById('anki-textField');
   const pgnDiv = document.getElementById('anki-pgn');
+  const pgnContent = pgnDiv ? pgnDiv.textContent?.trim() : devPgn;
+  const isAnswerSide = !!document.getElementById('chessRs-isAnswer');
 
-  let pgnContent = pgnDiv ? pgnDiv.textContent?.trim() : devPgn;
+  const cIdEl = document.querySelector('.cloze');
+  const chapterIdx = resolveChapterIdx(pgnContent || '');
 
-  // --- Check for the answer side marker (anki) ---
-  const isAnswerSide = document.getElementById('chessRs-isAnswer') !== null;
+  (window as any).chapterIdx = chapterIdx;
+  (window as any).cId = cIdEl?.getAttribute('data-ordinal') || null;
 
-  let boardMode: BoardModes = import.meta.env.DEV
+  const boardMode: BoardModes = import.meta.env.DEV
     ? devBoardMode
-    : (isAnswerSide ? 'Viewer' : (target.getAttribute('data-boardMode') as BoardModes));
-
+    : isAnswerSide
+      ? 'Viewer'
+      : (ankiMarker.getAttribute('data-boardMode') as BoardModes);
   const userTextFromAnki = import.meta.env.DEV ? devText : (textDiv?.innerHTML ?? '');
 
-  mount(App, {
-    target,
-    props: {
-      rawPgn: pgnContent,
-      boardMode: boardMode,
-      userText: userTextFromAnki,
-    },
-  });
+  // Fetch or construct the permanent, body-anchored persistent wrapper
+  let persistentRoot = document.getElementById('chessRs-persistent-root');
+
+  if (!persistentRoot) {
+    persistentRoot = document.createElement('div');
+    persistentRoot.id = 'chessRs-persistent-root';
+    document.body.appendChild(persistentRoot);
+
+    // Mount exactly once on global window structure
+    (window as any).__ANKI_CHESS_APP__ = mount(App, {
+      target: persistentRoot,
+      props: {
+        rawPgn: pgnContent,
+        boardMode: boardMode,
+        userText: userTextFromAnki,
+        chapterIdx: chapterIdx,
+      },
+    });
+  } else {
+    // SMOOTH TRANSITION: Application already exists; push changes down reactive lanes
+    if ((window as any).updateChapterIdx) {
+      (window as any).chapterIdx = chapterIdx;
+      (window as any).updateChapterIdx(chapterIdx);
+    }
+    if (window.updateRawPgn) {
+      window.updateRawPgn(pgnContent);
+    }
+    if (window.updateChessMode) window.updateChessMode(boardMode);
+    if ((window as any).updateUserText) (window as any).updateUserText(userTextFromAnki);
+  }
+
+  // Safety net: Anki desktop sets the new body class (card1, card2...) in its onUpdateHook,
+  // i.e. after this script has run. Re-resolve once it has, in case the DOM ordinal was missing.
+  // Anki replaces the onUpdateHook array for every card, so this is pushed on every mount.
+  const updateHook = (window as any).onUpdateHook;
+  if (Array.isArray(updateHook)) {
+    updateHook.push(() => {
+      const idx = resolveChapterIdx(pgnContent || '');
+      if (idx !== (window as any).chapterIdx && (window as any).updateChapterIdx) {
+        (window as any).chapterIdx = idx;
+        (window as any).updateChapterIdx(idx);
+      }
+    });
+  }
 };
 
-// Expose the function globally so Anki can call it
+/**
+ * Works out which chapter the current card should open on.
+ * 1. [StartChapter "n"] (Basic notes)
+ * 2. [ClozeMap "ord:idx,..."] (Cloze notes), using the active cloze's ordinal
+ * 3. The active cloze's content (legacy cards without tags)
+ */
+function resolveChapterIdx(pgnContent: string): number {
+  const cIdEl = document.querySelector('.cloze');
+  const clData = cIdEl?.getAttribute('data-cloze') || (cIdEl as HTMLElement | null)?.innerText;
+
+  const startChapterTag = getPgnTagValue(pgnContent, 'StartChapter');
+  if (startChapterTag) {
+    const parsed = parseInt(String(startChapterTag).trim(), 10);
+    return isNaN(parsed) ? 0 : parsed;
+  }
+
+  const clozeMapTag = getPgnTagValue(pgnContent, 'ClozeMap');
+  if (clozeMapTag) {
+    // Prefer the active cloze's data-ordinal: it's part of the new card's HTML, whereas Anki
+    // desktop only updates body.className (card1, card2...) after card scripts have run, so on a
+    // sibling card from the same note the class still belongs to the previous card.
+    const domOrd = cIdEl?.getAttribute('data-ordinal');
+    const classOrd = document.body.className.match(/card(\d+)/)?.[1];
+    const cardOrd = domOrd || classOrd || '1';
+
+    for (const pair of String(clozeMapTag).split(',')) {
+      const [cOrd, idxStr] = pair.split(':');
+      if (cOrd.trim() === cardOrd) {
+        const parsed = parseInt(idxStr, 10);
+        return isNaN(parsed) ? 0 : parsed;
+      }
+    }
+    return 0;
+  }
+
+  if (clData && clData !== '[...]') {
+    const parsed = parseInt(clData.trim(), 10);
+    if (!isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
 window.mountChess = mountApp;
 
-// Anki will handle mounting after reading user config
-if (document.getElementById('chessRs-root')) mountApp();
+if (!(window as any).CARD_CONFIG) mountApp();
+
+if (typeof (window as any).onUpdateHook !== 'undefined') {
+  // Guard: Ensure we only register our lifecycle watcher once across card transitions
+  if (!(window as any).__ANKI_CHESS_HOOK_REGISTERED__) {
+    (window as any).onUpdateHook.push(() => {
+      const markerExists = !!document.getElementById('chessRs-root');
+      const hasActiveApp = !!document.getElementById('chessRs-persistent-root');
+
+      // If our persistent root is active on screen but the target card layout
+      // doesn't contain a chess anchor, the user has swiped to a standard note.
+      if (hasActiveApp && !markerExists) {
+        completeSelfDestruct();
+      }
+    });
+    (window as any).__ANKI_CHESS_HOOK_REGISTERED__ = true;
+  }
+}
+
+function completeSelfDestruct() {
+  if (typeof (window as any).__ANKI_CHESS_TEARDOWN__ === 'function') {
+    (window as any).__ANKI_CHESS_TEARDOWN__();
+    delete (window as any).__ANKI_CHESS_TEARDOWN__;
+  }
+
+  if ((window as any).__ANKI_CHESS_APP__) {
+    try {
+      unmount((window as any).__ANKI_CHESS_APP__);
+    } catch (e) {
+      console.warn('Clean unmount failed', e);
+    }
+    delete (window as any).__ANKI_CHESS_APP__;
+  }
+
+  const persistentRoot = document.getElementById('chessRs-persistent-root');
+  if (persistentRoot) {
+    persistentRoot.remove();
+  }
+
+  // Stop observing once the app has cleanly self-destructed
+  if ((window as any).__ANKI_CHESS_OBSERVER__) {
+    (window as any).__ANKI_CHESS_OBSERVER__.disconnect();
+    delete (window as any).__ANKI_CHESS_OBSERVER__;
+  }
+}
+
+// Global Mutation Observer Strategy
+// Initialize the observer if it isn't already tracking state changes
+if (!(window as any).__ANKI_CHESS_OBSERVER__) {
+  const observer = new MutationObserver(() => {
+    const markerExists = !!document.getElementById('chessRs-root');
+    const hasActiveApp = !!document.getElementById('chessRs-persistent-root');
+
+    // If the app frame exists on body, but the card DOM has been wiped of our marker,
+    // a foreign note type has loaded. Trigger clean up pipelines instantly.
+    if (hasActiveApp && !markerExists) {
+      completeSelfDestruct();
+    }
+  });
+
+  // Track standard structural child mutations within the persistent document body frame
+  observer.observe(document.body, { childList: true, subtree: true });
+  (window as any).__ANKI_CHESS_OBSERVER__ = observer;
+}

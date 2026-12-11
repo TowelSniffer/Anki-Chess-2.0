@@ -1,22 +1,35 @@
 import IconDevBoard from '~icons/material-symbols/developer-board-sharp';
 import IconKidStar from '~icons/material-symbols/kid-star-sharp';
-import IconSave from '~icons/material-symbols/save-sharp';
+import IconEdit from '~icons/material-symbols/edit';
 import IconCopy from '~icons/material-symbols/content-copy-sharp';
 import IconChessKnight from '~icons/material-symbols/chess-knight';
 import IconBackgroundGridSmall from '~icons/material-symbols/background-grid-small';
-import IconBugReport from '~icons/material-symbols/bug-report';
 import IconDelete from '~icons/material-symbols/delete';
 import IconRobot from '~icons/material-symbols/robot-2';
 import IconInfo from '~icons/material-symbols/info';
 import IconPalette from '~icons/material-symbols/palette-sharp';
+import IconSettings from '~icons/material-symbols/settings-sharp';
+import IconAccountTree from '~icons/material-symbols/account-tree';
+import IconAnalyse from '~icons/material-symbols/planner-review';
 
-import { BOARD_THEMES } from '$utils/themeData';
-import { pieceSprites } from '$utils/toolkit/pieceSprites';
+import { BOARD_THEMES } from '$features/board/themeData';
+import { spriteSheetImages } from '$utils/toolkit/importAssets';
 
 import { userConfig } from '$stores/userConfig.svelte';
-import type { GameStore } from '$stores/gameStore.svelte';
+import { GameStore } from '$stores/gameStore.svelte';
+import { SAME_AS_ACTIVE_ENGINE } from '$stores/engineStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
 import type { MenuItem } from '$components/uiUtility/Dropdown.svelte';
+import { copyToClipboard } from '$utils/toolkit/copyToClipboard';
+import { editCardInEditor } from '$utils/toolkit/ankiTools';
+import { shortcutHint } from '$features/shortcuts/shortcutTip';
+
+/** Menu entries may be conditional (`cond && {...}`); falsy ones are dropped */
+type MaybeMenuItem = MenuItem | false | null | undefined | 0 | '';
+
+function compact(items: MaybeMenuItem[]): MenuItem[] {
+  return items.filter((item): item is MenuItem => !!item);
+}
 
 type BooleanKeys<T> = {
   [K in keyof T]: T[K] extends boolean ? K : never;
@@ -26,39 +39,238 @@ function setConfigBoolean(key: BooleanKeys<UserConfigOpts>) {
   userConfig.opts[key] = !userConfig.opts[key];
 }
 
-export function getMenuData(
-  setHelpOpen: (val: boolean) => void,
-  gameStore?: GameStore,
-): MenuItem[] {
+/**
+ * Engine options are saved to the addon's config file as they change, so they are remembered
+ * when Anki restarts: the whole engine block from the PGN editor, the engine choices from review.
+ */
+function saveEditorOptions() {
+  if (typeof pycmd === 'undefined') return;
+  // The note settings dialog edits a card type's config; that isn't the user's own choice
+  const dialogMode = document.getElementById('chessRs-root')?.getAttribute('data-mode');
+  if (dialogMode && dialogMode !== 'pgn-editor') return;
+  if ((window as any).__ANKI_DECKS__) {
+    pycmd(`chessRs:saveEditorConfig:${JSON.stringify(userConfig.editorOptions)}`);
+  } else if (userConfig.hasAddon) {
+    pycmd(`chessRs:saveEnginePrefs:${JSON.stringify(userConfig.enginePrefs)}`);
+  }
+}
+
+/** Choices for the engine a batch job runs on */
+export function batchEngineOptions(engines: any[]) {
   return [
-    {
-      label: 'Stockfish',
-      icon: IconDevBoard,
-      children: [
-        {
-          type: 'number',
-          label: 'Thinking Time (s)',
-          tooltip: 'Default Thinking time for analysis',
-          min: 1,
-          max: 300,
-          value: userConfig.opts.analysisTime,
-          onChange: (val: number) => (userConfig.opts.analysisTime = val),
-        },
-        {
-          type: 'number',
-          label: 'Multi Pv',
-          tooltip: 'Default Pv for analysis',
-          min: 1,
-          max: 5,
-          value: userConfig.opts.analysisLines,
-          onChange: (val: number) => (userConfig.opts.analysisLines = val),
-        },
+    { label: 'Same as active', value: SAME_AS_ACTIVE_ENGINE },
+    { label: 'Stockfish.js (Built-in)', value: -1 },
+    ...engines.map((eng: any, i: number) => ({
+      label: eng.name || `Native Engine ${i + 1}`,
+      value: i,
+    })),
+  ];
+}
+
+export function getEngineOptionsData(
+  gameStore?: GameStore, // absent in the template config dialog (no board loaded)
+  showAdaptiveModal?: () => void,
+): MenuItem[] {
+  const engines = gameStore?.engineStore?.localEngines || [];
+
+  const activeEngine = engines[userConfig.opts.addonEngineIndex];
+  const isMCTS = !!activeEngine?.is_mcts;
+
+  return compact([
+    engines.length > 0 && {
+      type: 'select',
+      label: 'Active Engine',
+      tooltip: 'Select which engine to use',
+      value: userConfig.opts.addonEngineIndex ?? -1,
+      onChange: (val: number) => {
+        userConfig.opts.addonEngineIndex = val;
+        gameStore?.engineStore.setEngineIndex(val);
+        saveEditorOptions();
+      },
+      options: [
+        { label: 'Stockfish.js (Built-in)', value: -1 },
+        ...engines.map((eng: any, i: number) => ({
+          label: eng.name || `Native Engine ${i + 1}`,
+          value: i,
+        })),
       ],
+    },
+    {
+      type: 'number',
+      label: 'Thinking Time (s)',
+      tooltip: 'Default Thinking time for analysis',
+      min: 1,
+      max: 300,
+      value: userConfig.opts.analysisTime,
+      onChange: (val: number) => {
+        userConfig.opts.analysisTime = val;
+        if (typeof pycmd !== 'undefined' && (window as any).__ANKI_DECKS__) {
+          pycmd(`chessRs:saveEditorConfig:${JSON.stringify(userConfig.editorOptions)}`);
+        }
+      },
+    },
+    !isMCTS && {
+      type: 'number',
+      label: 'Multi Pv',
+      tooltip: 'Default Pv for analysis',
+      min: 1,
+      max: 5,
+      value: userConfig.opts.analysisLines,
+      onChange: (val: number) => {
+        userConfig.opts.analysisLines = val;
+        if (typeof pycmd !== 'undefined' && (window as any).__ANKI_DECKS__) {
+          pycmd(`chessRs:saveEditorConfig:${JSON.stringify(userConfig.editorOptions)}`);
+        }
+      },
+    },
+    { type: 'separator' },
+    // Defaults for the batch jobs below (Analyse PGN, Build Adaptive Tree)
+    engines.length > 0 && {
+      type: 'select',
+      label: 'Batch Engine',
+      tooltip:
+        'Engine used by Analyse PGN and Build Adaptive Tree. Your active engine is switched back in when the job ends.',
+      value: userConfig.opts.batchEngineIndex ?? SAME_AS_ACTIVE_ENGINE,
+      onChange: (val: number) => {
+        userConfig.opts.batchEngineIndex = val;
+        saveEditorOptions();
+      },
+      options: batchEngineOptions(engines),
+    },
+    {
+      type: 'number',
+      label: 'Batch Move Time (s)',
+      tooltip: 'Thinking time per move for Analyse PGN, and the default for Build Adaptive Tree',
+      min: 0.1,
+      max: 60,
+      step: 0.1,
+      value: userConfig.opts.batchMoveTime,
+      onChange: (val: number) => {
+        userConfig.opts.batchMoveTime = Math.round(val * 10) / 10;
+        saveEditorOptions();
+      },
+    },
+    typeof showAdaptiveModal !== 'undefined' && {
+      type: 'action',
+      icon: IconAccountTree,
+      label: 'Build Adaptive Tree',
+      action: showAdaptiveModal,
+    },
+    gameStore && {
+      type: 'action',
+      icon: IconAnalyse,
+      label: 'Analyse PGN',
+      shortcut: shortcutHint('analyseLine'),
+      tooltip: 'Evaluate and grade each move from here to the end of the line, using the batch engine',
+      action: () => {
+        gameStore.analyseLine();
+      },
+    },
+  ]);
+}
+
+export function getOptionsData(
+  openHelp: () => void,
+  openTemplateConfig: () => void,
+  gameStore: GameStore,
+): MenuItem[] {
+  return compact([
+    userConfig.hasAddon && !(window as any).__EDITOR_PGN__ && gameStore.boardMode === 'Viewer' && {
+      type: 'action',
+      icon: IconEdit,
+      label: 'Edit Card',
+      tooltip:
+        'Open this card in the PGN editor to change it. Moves, comments and shapes you added here come along; nothing is saved until you save in the editor.',
+      shortcut: shortcutHint('editCard'),
+      action: () => editCardInEditor(gameStore),
+    },
+    {
+      type: 'action',
+      icon: IconCopy,
+      label: 'Copy PGN',
+      action: () => {
+        const pgnText = gameStore.exportCurrentPgn();
+        if (pgnText) {
+          copyToClipboard(pgnText);
+        }
+      },
+    },
+    gameStore.playlistCache.length > 1 && {
+      type: 'action',
+      icon: IconCopy,
+      label: 'Copy Study',
+      tooltip: 'Copy all chapters (with your edits) as one PGN',
+      action: () => {
+        const studyText = gameStore.exportFullPgn();
+        if (studyText) {
+          copyToClipboard(studyText);
+        }
+      },
+    },
+    {
+      type: 'action',
+      icon: IconCopy,
+      label: 'Copy FEN',
+      action: () => {
+        const fenStr = gameStore.fen;
+        if (fenStr) {
+          copyToClipboard(fenStr);
+        }
+      },
+    },
+    {
+      type: 'action',
+      icon: IconCopy,
+      label: 'load FEN/PGN from clipboard',
+      action: () => {
+        const newPgn = prompt('Paste new PGN string:');
+        if (newPgn && (window as any).updateRawPgn) {
+          (window as any).updateRawPgn(newPgn);
+        }
+      },
+    },
+    (window as any).__EDITOR_PGN__ && {
+      type: 'action',
+      icon: IconRobot,
+      label: 'New Game',
+      action: () => {
+        if ((window as any).updateRawPgn) {
+          const newPgn = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+          (window as any).updateRawPgn(newPgn);
+        }
+      },
+    },
+    !(window as any).__EDITOR_PGN__ && {
+      type: 'separator',
+    },
+    !(window as any).__EDITOR_PGN__ && {
+      type: 'action',
+      icon: IconSettings,
+      label: 'Config',
+      shortcut: shortcutHint('openConfig'),
+      action: () => openTemplateConfig(),
+    },
+    !(window as any).__EDITOR_PGN__ && {
+      type: 'action',
+      icon: IconInfo,
+      label: 'Help',
+      shortcut: shortcutHint('openHelp'),
+      action: () => openHelp(),
+    },
+  ]);
+}
+
+export function getConfigMenuData(): MenuItem[] {
+  return compact([
+    {
+      label: 'Engine',
+      icon: IconDevBoard,
+      children: [...getEngineOptionsData()],
     },
     {
       label: 'Board',
       icon: IconBackgroundGridSmall,
-      children: [
+      children: compact([
         {
           type: 'toggle',
           label: 'Single Click Move',
@@ -75,6 +287,13 @@ export function getMenuData(
           onToggle: () => setConfigBoolean('showDests'),
         },
         {
+          type: 'toggle',
+          label: 'Show Coordinates',
+          tooltip: 'Show rank and file labels on the board',
+          checked: userConfig.opts.showCoordinates,
+          onToggle: () => setConfigBoolean('showCoordinates'),
+        },
+        {
           type: 'number',
           label: 'Animation time (ms)',
           tooltip: 'Set time for piece movement animations',
@@ -84,12 +303,12 @@ export function getMenuData(
           value: userConfig.opts.animationTime,
           onChange: (val: number) => (userConfig.opts.animationTime = val),
         },
-      ],
+      ]),
     },
     {
       label: 'Puzzle',
       icon: IconChessKnight,
-      children: [
+      children: compact([
         {
           type: 'toggle',
           label: 'Accept Variations',
@@ -102,8 +321,8 @@ export function getMenuData(
           type: 'toggle',
           label: 'Disable Arrows',
           tooltip: 'Disables alternate line arrows for Puzzle mode.',
-          checked: userConfig.opts.disableArrows,
-          onToggle: () => setConfigBoolean('disableArrows'),
+          checked: userConfig.opts.disableAltLineArrows,
+          onToggle: () => setConfigBoolean('disableAltLineArrows'),
         },
         {
           type: 'separator',
@@ -147,12 +366,12 @@ export function getMenuData(
           onChange: (val: number) => (userConfig.opts.increment = val * 1000),
           indent: true,
         },
-      ],
+      ]),
     },
     {
       label: 'AI Settings',
       icon: IconRobot,
-      children: [
+      children: compact([
         {
           type: 'number',
           label: 'AI Move Time (s)',
@@ -167,7 +386,7 @@ export function getMenuData(
         {
           type: 'number',
           label: 'AI ELO',
-          tooltip: 'Default UCI_Elo target for stockfish AI. (Min 1320, max 3190)',
+          tooltip: 'Default UCI_Elo target for stockfish AI. (Min 1320, max 3190).',
           min: 1320,
           max: 3190,
           step: 100,
@@ -184,12 +403,19 @@ export function getMenuData(
           checked: userConfig.opts.aiEval,
           onToggle: () => setConfigBoolean('aiEval'),
         },
-      ],
+      ]),
     },
     {
       label: 'Template',
       icon: IconKidStar,
-      children: [
+      children: compact([
+        {
+          type: 'toggle',
+          label: 'Show Comments',
+          tooltip: 'Display game, line, and move comments while solving puzzles.',
+          checked: userConfig.opts.showPuzzleComments,
+          onToggle: () => setConfigBoolean('showPuzzleComments' as any),
+        },
         {
           type: 'toggle',
           label: 'User Text on Front',
@@ -212,8 +438,8 @@ export function getMenuData(
           type: 'toggle',
           label: 'Flip PGN',
           tooltip: 'Dictates where puzzle is solves from first or second move of the PGN',
-          checked: userConfig.opts.flipBoard,
-          onToggle: () => setConfigBoolean('flipBoard'),
+          checked: userConfig.opts.flipPgn,
+          onToggle: () => setConfigBoolean('flipPgn'),
         },
         {
           type: 'toggle',
@@ -267,18 +493,12 @@ export function getMenuData(
           checked: userConfig.opts.muteAudio,
           onToggle: () => setConfigBoolean('muteAudio'),
         },
-      ],
+      ]),
     },
     {
       label: 'Appearance',
       icon: IconPalette,
-      children: [
-        {
-          type: 'toggle',
-          label: 'Light Mode',
-          checked: userConfig.opts.lightMode,
-          onToggle: () => setConfigBoolean('lightMode'),
-        },
+      children: compact([
         {
           type: 'select',
           label: 'Board',
@@ -297,131 +517,88 @@ export function getMenuData(
           label: 'Pieces',
           value: userConfig.opts.pieceTheme,
           onChange: (val: string) => (userConfig.opts.pieceTheme = val),
-          options: Object.keys(pieceSprites).map((theme) => ({
-            label: theme,
-            value: theme,
-            sprite: pieceSprites[theme], // Pass the sprite instead of icon
+          options: Object.entries(spriteSheetImages).map(([key, url]) => ({
+            label: key,
+            value: key,
+            sprite: url,
           })),
         },
-      ],
+        {
+          type: 'toggle',
+          label: 'Light Mode',
+          checked: userConfig.opts.lightMode,
+          onToggle: () => setConfigBoolean('lightMode'),
+        },
+      ]),
     },
-
-    // Developer tools
-    ...(import.meta.env.DEV && gameStore
-      ? [
-          {
-            label: 'Dev Tools',
-            icon: IconBugReport,
-            tooltip: '...dev shite',
-            children: [
-              {
-                type: 'action',
-                label: 'Simulate Layout Shift (100px)',
-                icon: IconBackgroundGridSmall,
-                action: () => {
-                  const spacer = document.createElement('div');
-                  spacer.style.height = '100px';
-                  spacer.style.background = 'rgba(255, 0, 0, 0.2)';
-                  spacer.textContent = 'DEV SPACER';
-                  document.body.prepend(spacer);
-                  console.log('Layout Shift Simulated.');
-                },
-              },
-              {
-                type: 'action',
-                label: 'Test TemplateConfig UI',
-                icon: IconDevBoard,
-                action: () => {
-                  window.dispatchEvent(new CustomEvent('dev:toggleTemplateConfig'));
-                },
-              },
-              {
-                type: 'action',
-                icon: IconDelete,
-                label: 'Clear sessionStorage',
-                action: () => sessionStorage.clear(),
-              },
-              {
-                type: 'action',
-                label: 'log gameStore.cg',
-                action: () => console.log(gameStore.cg),
-              },
-              {
-                type: 'action',
-                label: 'cg.stop',
-                action: () => gameStore.cg?.newPiece({ role: 'pawn', color: 'black' }, 'h8'),
-              },
-              {
-                type: 'select',
-                label: 'Board Mode',
-                options: ['Viewer', 'Puzzle', 'AI', 'Study'],
-                value: gameStore.boardMode,
-                onChange: (val: any) => {
-                  (window as any)?.updateChessMode(val);
-                },
-              },
-              {
-                type: 'action',
-                icon: IconCopy,
-                label: 'Paste PGN',
-                action: () => {
-                  const newPgn = prompt('Paste new PGN string:');
-                  if (newPgn && (window as any).updateRawPgn) {
-                    (window as any).updateRawPgn(newPgn);
-                  }
-                },
-              },
-            ],
-          } as MenuItem,
-        ]
-      : []),
-    {
-      type: 'action',
-      icon: IconInfo,
-      label: 'Help Menu',
-      action: () => {
-        setHelpOpen(true);
-      },
-    },
-    // Save/Copy button
-    ...getSaveMenuItemData(),
-  ].filter((item): item is MenuItem => !!item);
+  ]);
 }
 
-function getSaveMenuItemData(): MenuItem[] {
-  const canSave = userConfig.hasAddon || userConfig.isAnkiConnect;
-  if (canSave) {
-    return [
-      {
-        type: 'separator',
-      },
-      {
-        type: 'action',
-        disabled: !userConfig.saveDue,
-        tooltip:
-          'Updates note template for current settings (requires anki connect or anki chess companion addon)',
-        label: 'Save Config',
-        icon: IconSave,
-        danger: userConfig.saveDue,
-        action: () => userConfig.save(),
-      },
-    ];
-  } else if (window.CARD_CONFIG) {
-    // Fallback for Mobile/Web/No-Addon
-    return [
-      {
-        type: 'separator',
-      },
-      {
-        type: 'action',
-        tooltip:
-          'Copy config to clipboard for current settings. Replace the entire HTML in the Front section. NOTE: Install the companion addon to update templates automatically.',
-        label: 'Copy Config',
-        icon: IconCopy,
-        danger: userConfig.saveDue,
-        action: () => userConfig.save(),
-      },
-    ];
-  }
-  return [];
+export function getDevMenuData(gameStore?: GameStore): MenuItem[] {
+  return compact([
+    // Developer tools
+    ...(gameStore
+      ? ([
+          {
+            type: 'action',
+            label: 'Simulate Layout Shift (100px)',
+            icon: IconBackgroundGridSmall,
+            action: () => {
+              const spacer = document.createElement('div');
+              spacer.style.height = '100px';
+              spacer.style.background = 'rgba(255, 0, 0, 0.2)';
+              spacer.textContent = 'DEV SPACER';
+              document.body.prepend(spacer);
+              console.log('Layout Shift Simulated.');
+            },
+          },
+          {
+            type: 'action',
+            icon: IconDelete,
+            label: 'Clear sessionStorage',
+            action: () => sessionStorage.clear(),
+          },
+          {
+            type: 'action',
+            label: 'log gameStore.cg',
+            action: () => console.log(gameStore.cg),
+          },
+          {
+            type: 'action',
+            label: 'log gameStore.rootGame',
+            action: () => console.log(JSON.parse(JSON.stringify(gameStore.rootGame))),
+          },
+          {
+            type: 'action',
+            label: 'log gameStore.currentMove',
+            action: () => console.log(JSON.parse(JSON.stringify(gameStore.currentMove))),
+          },
+          {
+            type: 'action',
+            icon: IconAnalyse,
+            label: 'Build Adaptive Tree',
+            action: async () => {
+              if (!gameStore.engineStore.enabled) {
+                console.warn('Enable engine first to build tree.');
+                return;
+              }
+
+              // Arguments: maxDepth, moveTime (ms), cpMargin
+              // Setting cpMargin to 50 will accept any move within 0.50 pawns of the best move.
+              await gameStore.buildAdaptiveTree(10, 500, 50, true);
+            },
+          },
+          {
+            type: 'select',
+            label: 'Board Mode',
+            options: ['Viewer', 'Puzzle', 'AI', 'Study'],
+            value: gameStore.boardMode,
+            onChange: (val: any) => {
+              (window as any)?.updateChessMode(val);
+            },
+          },
+        ] satisfies MenuItem[])
+      : []),
+    // Save/Copy button
+  ]);
 }

@@ -4,6 +4,8 @@
     label?: string;
     icon?: Component | string;
     tooltip?: string;
+    /** Keybind text shown beside an action's label, e.g. "Ctrl + H" */
+    shortcut?: string;
     disabled?: boolean;
     danger?: boolean;
     highlight?: boolean;
@@ -40,7 +42,7 @@
     icon?: Component | string;
     items: MenuItem[];
     position?: 'bottom-left' | 'bottom-right';
-    variant?: 'standard' | 'ghost';
+    variant?: 'standard' | 'ghost' | 'iconOnly';
   };
 
   let {
@@ -216,42 +218,41 @@
   });
 </script>
 
-<div class="dropdown-container tappable">
-  <button
-    class="trigger"
-    class:ghost={variant === 'ghost'}
-    class:isActive={isOpen}
-    class:has-label={!!label}
-    onclick={toggle}
-    aria-expanded={isOpen}
-    bind:this={triggerRef}
-  >
-    {#if icon}
-      {#if typeof icon === 'string'}
-        <span class="material-symbols-sharp trigger-icon">{icon}</span>
-      {:else}
-        {@const Icon = icon}
-        <span class="trigger-icon">
-          <Icon />
-        </span>
-      {/if}
+<button
+  class="trigger"
+  class:ghost={variant === 'ghost'}
+  class:iconOnly={variant === 'iconOnly'}
+  class:active-toggle={isOpen}
+  class:has-label={!!label}
+  onclick={toggle}
+  aria-expanded={isOpen}
+  bind:this={triggerRef}
+>
+  {#if icon}
+    {#if typeof icon === 'string'}
+      <span class="material-symbols-sharp trigger-icon">{icon}</span>
+    {:else}
+      {@const Icon = icon}
+      <span class="md-small trigger-icon">
+        <Icon />
+      </span>
     {/if}
-    {#if label}<span class="trigger-label">{label}</span>{/if}
-  </button>
-
-  {#if isOpen}
-    <div
-      class="menu"
-      class:bottom-left={position === 'bottom-left'}
-      class:bottom-right={position === 'bottom-right'}
-      use:portal
-      use:clickOutside={handleOutsideClick}
-      bind:this={menuRef}
-    >
-      {@render menuList(items)}
-    </div>
   {/if}
-</div>
+  {#if label}<span class="trigger-label">{label}</span>{/if}
+</button>
+
+{#if isOpen}
+  <div
+    class="menu tappable"
+    class:bottom-left={position === 'bottom-left'}
+    class:bottom-right={position === 'bottom-right'}
+    use:portal
+    use:clickOutside={handleOutsideClick}
+    bind:this={menuRef}
+  >
+    {@render menuList(items)}
+  </div>
+{/if}
 
 {#snippet itemLabel(item: MenuItem)}
   <div class="label-container">
@@ -260,11 +261,14 @@
         {#if typeof item.icon === 'string'}
           <span class="material-symbols-sharp icon">{item.icon}</span>
         {:else if item.icon}
-          <span class="material-symbols-sharp icon">
+          <span class="icon">
             <item.icon />
           </span>
         {/if}
         <span class="text">{item.label}</span>
+        {#if item.shortcut}
+          <span class="shortcut">{item.shortcut}</span>
+        {/if}
 
         {#if item.tooltip}
           <span
@@ -294,7 +298,7 @@
         <span class="text-container">
           <span class="text">{item.label}</span>
           {#if item.tooltip}
-            <span class="info-hint material-symbols-sharp"><IconHelp /></span>
+            <span class="info-hint"><IconHelp /></span>
           {/if}
         </span>
       </div>
@@ -370,7 +374,7 @@
           </div>
 
           {#if item.children && item.children.length > 0}
-            <div class="submenu">{@render menuList(item.children)}</div>
+            <div class="submenu tappable">{@render menuList(item.children)}</div>
           {/if}
         </li>
       {/if}
@@ -382,29 +386,12 @@
   button {
     all: unset;
   }
-  /* --- Containers --- */
-  .dropdown-container {
-    display: inline-block;
-  }
 
   /* --- Trigger --- */
   .trigger {
-    padding: 0;
-    @include flex-center;
-    z-index: 20;
-    border-radius: var(--border-radius-global, 4px);
-    border: var(--border-thin, 1px solid #ccc);
-    background-color: var(--surface-primary, #fff);
-    color: var(--text-primary, #333);
-    @include subtle-shadow;
-
-    /* Default fixed size for icon-only buttons */
-    width: $button-size-calc;
-    height: $button-size-calc;
-    @include x-margin($button-margin-calc);
-    cursor: pointer;
-    box-sizing: border-box;
-    transition: background 0.2s;
+    &:not(.iconOnly, .ghost) {
+      @include icon-btn();
+    }
 
     /* Let it expand into a pill/rectangle if there is text */
     &.has-label {
@@ -414,24 +401,6 @@
       gap: 0.4rem; /* Spacing if it has both icon AND label */
     }
 
-    &:hover:not(:disabled, :active, .isActive) {
-      background-color: var(--interactive-button-hover, #f0f0f0);
-      color: var(--surface-primary);
-      @include subtle-shadow(0.7);
-    }
-    &.isActive,
-    &:active {
-      background-color: var(--interactive-button-active, #e0e0e0);
-      color: var(--surface-primary);
-      @include subtle-shadow(0.7, inset);
-      &:hover:not(:active) {
-        @include subtle-shadow(0.7);
-      }
-    }
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
     .trigger-icon {
       font-size: 1.5rem;
       @include flex-center;
@@ -444,14 +413,13 @@
       white-space: nowrap;
     }
 
-    &.ghost {
-      color: #333;
+    &.ghost, &.iconOnly {
+      cursor: pointer;
       background-color: transparent;
       border: none;
-      width: 1rem;
-      height: 1rem;
+      width: auto;
+      height: auto;
       box-shadow: none;
-      opacity: 0.3;
 
       /* Override fixed width for text-based ghost buttons */
       &.has-label {
@@ -461,14 +429,29 @@
       &:hover:not(:disabled) {
         opacity: 1;
         background-color: transparent;
-        box-shadow: none;
       }
 
-      &.isActive, &:active {
+      &.active-toggle,
+      &:active {
         opacity: 1;
         background-color: transparent;
         box-shadow: none;
       }
+    }
+
+    &.iconOnly {
+      border-radius: 3px;
+
+      &.active-toggle,
+      &:active {
+        @include border-shadow(black, inset);
+        opacity: 1;
+      }
+    }
+
+    &.ghost {
+      color: var(--surface-secondary, #333);
+      opacity: 0.3;
     }
   }
 
@@ -491,7 +474,7 @@
     min-width: 200px;
     background-color: var(--surface-primary, #fff);
     color: var(--text-primary, #333);
-    border: 1px solid #ccc;
+    border: 2px solid var(--surface-hover, #ccc);
     border-radius: 6px;
     padding: 0.3rem 0;
     animation: fade-in 0.1s ease-out;
@@ -619,6 +602,12 @@
         }
       }
 
+      .shortcut {
+        font-size: 0.7rem;
+        opacity: 0.6;
+        white-space: nowrap;
+      }
+
       &.has-tooltip {
         cursor: help;
 
@@ -652,7 +641,7 @@
 
   .separator {
     height: 1px;
-    background: var(--text-primary, #eee);
+    background: var(--surface-hover, #ccc);
     margin: 0.3rem 0;
   }
 

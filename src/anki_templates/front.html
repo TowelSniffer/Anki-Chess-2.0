@@ -1,16 +1,16 @@
 <script>
   window.CARD_CONFIG = {
-    "modelName": "{{Type}}",
-    "cardName": "{{Card}}",
+    modelName: '{{Type}}',
+    cardName: '{{Card}}',
   };
   // __USER_CONFIG__
 </script>
-<script src="./_ankiChess__VERSION__.js"></script>
+<script src="./_chessRs__VERSION__.js"></script>
 <div id="chessRs-root" data-boardMode="Puzzle"></div>
 
-<div id="anki-pgn" style="display: none;">{{text:PGN}}</div>
+<div id="anki-pgn" style="display: none">{{text:PGN}}</div>
 {{#textField}}
-<div id="anki-textField" style="display: none;">{{textField}}</div>
+<div id="anki-textField" style="display: none">{{textField}}</div>
 {{/textField}}
 
 <script>
@@ -18,8 +18,6 @@
     const attemptMount = () => {
       if (window.mountChess) {
         window.mountChess();
-        // focus to allow autoplaying media
-        document.getElementById('chessRs-root').focus();
       } else {
         setTimeout(attemptMount, 20);
       }
@@ -29,3 +27,8 @@
     });
   })();
 </script>
+
+
+
+
+

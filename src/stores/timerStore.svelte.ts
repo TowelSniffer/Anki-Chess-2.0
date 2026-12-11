@@ -1,4 +1,7 @@
 import type { UserConfigOpts } from '$Types/UserConfig';
+import type { BoardModes } from '$Types/ChessStructs';
+
+import { showViewer } from '$utils/toolkit/ankiTools';
 
 export class TimerStore {
   // --- State ---
@@ -15,9 +18,15 @@ export class TimerStore {
   #internalRemaining;
   #lastStateUpdate = 0;
   #getConfig: () => UserConfigOpts;
+  #getBoardMode: () => BoardModes;
+  #isOutOfTime = $state<boolean>(false);
 
-  constructor(getConfig: () => UserConfigOpts) {
+  constructor(
+    getConfig: () => UserConfigOpts,
+    getBoardMode: () => BoardModes,
+  ) {
     this.#getConfig = getConfig;
+    this.#getBoardMode = getBoardMode;
     this.totalTime = this.#config.timer;
     this.remainingTime = $state(this.#config.timer);
     this.#internalRemaining = this.#config.timer;
@@ -29,6 +38,12 @@ export class TimerStore {
 
   get #config() { return this.#getConfig(); }
 
+  get #boardMode() { return this.#getBoardMode(); }
+
+  get #enabled() {
+    return /^Puzzle|Study$/.test(this.#boardMode) && this.#config.timer;
+  }
+
   // Calculates the percentage (0% to 100%) for the CSS gradient
   get percent() {
     if (this.totalTime === 0) return 0;
@@ -37,7 +52,7 @@ export class TimerStore {
   }
 
   get isOutOfTime() {
-    return this.#config?.timer && !this.remainingTime;
+    return this.#enabled && this.#isOutOfTime;
   }
 
   // --- Actions ---
@@ -47,6 +62,8 @@ export class TimerStore {
    * @param durationMs - Duration in milliseconds
    */
   start(durationMs: number = this.#config.timer) {
+    if (!this.#enabled) return;
+
     this.stop();
 
     // Reset totalTime to the initial duration requested
@@ -60,6 +77,7 @@ export class TimerStore {
   }
 
   stop() {
+    if (!this.isRunning || !this.#enabled) return;
     this.isRunning = false;
     this.visible = false;
     if (this.animationFrameId) {
@@ -70,7 +88,7 @@ export class TimerStore {
   }
 
   pause() {
-    if (!this.isRunning) return;
+    if (!this.isRunning || !this.#enabled) return;
     this.isRunning = false;
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
@@ -80,6 +98,7 @@ export class TimerStore {
   }
 
   resume() {
+    if (!this.#enabled) return;
     if (this.remainingTime > 0 && !this.isRunning) {
       this.isRunning = true;
       this.animationFrameId = requestAnimationFrame((t) => this.#loop(t));
@@ -90,7 +109,7 @@ export class TimerStore {
    * Smoothly adds time to the clock over (gameStore.aiDelayTime)
    */
   extend(ms: number = this.#config.increment, duration: number = this.#config.animationTime + 100) {
-    if (!this.visible) return;
+    if (!this.#enabled || !this.visible) return;
 
     this.pause();
 
@@ -144,6 +163,8 @@ export class TimerStore {
 
   reset() {
     this.stop();
+    if (this.#isOutOfTime) this.#isOutOfTime = false;
+    if (this.visible) this.visible = false;
     this.remainingTime = this.#config.timer;
     this.totalTime = this.#config.timer;
     this.#internalRemaining = this.#config.timer;
@@ -156,7 +177,7 @@ export class TimerStore {
 
   // --- Loop Logic ---
   #loop(timestamp: number) {
-    if (!this.isRunning) return;
+    if (!this.isRunning || !this.#enabled) return;
     if (!this.lastTickTimestamp) this.lastTickTimestamp = timestamp;
 
     const deltaTime = timestamp - this.lastTickTimestamp;
@@ -181,5 +202,7 @@ export class TimerStore {
 
   #handleOutOfTime() {
     this.stop();
+    if (this.#config.timerAdvance) showViewer();
+    this.#isOutOfTime = true;
   }
 }

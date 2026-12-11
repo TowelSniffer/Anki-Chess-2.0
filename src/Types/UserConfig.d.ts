@@ -1,8 +1,9 @@
 export interface UserConfigOpts {
-  flipBoard: boolean;
+  flipPgn: boolean;
   mirror: boolean;
   showDests: boolean;
-  disableArrows: boolean;
+  showCoordinates: boolean;
+  disableAltLineArrows: boolean;
   singleClickMove: boolean;
   animationTime: number;
   handicap: number;
@@ -19,10 +20,21 @@ export interface UserConfigOpts {
   analysisLines: number;
   muteAudio: boolean;
   frontText: boolean;
+  showPuzzleComments: boolean;
   aiMoveTime: number;
   aiElo: number;
   aiEval: boolean;
   lightMode: boolean;
-  pieceTheme: string,
-  boardTheme: string
+  pieceTheme: string;
+  boardTheme: string;
+  addonEngineIndex: number;
+  /** Engine for Analyse PGN / Build Adaptive Tree: -2 same as active, -1 built-in, >=0 addon engine */
+  batchEngineIndex: number;
+  /** Seconds per move for Analyse PGN (and the tree builder's default) */
+  batchMoveTime: number;
+  addonEngineAiIndex: number;
+  userName: string;
+  shortcuts: boolean;
+  webInspector: boolean;
+  injectDom: boolean;
 }

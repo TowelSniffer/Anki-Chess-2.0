@@ -1,23 +1,63 @@
 <script lang="ts">
   import { slide } from 'svelte/transition';
   import { userConfig } from '$stores/userConfig.svelte';
-  import { getMenuData } from '$utils/configs/menu';
+  import { getConfigMenuData } from '$utils/configs/menu';
   import CustomInputs from '$components/uiUtility/CustomInputs.svelte';
   import defaultConfig from '$anki/default_config.json';
   import { generateFrontHtml } from '$anki/ankiConnect';
   import backTemplate from '$anki/back.html?raw';
   import defaultCss from '$anki/style.css?raw';
+  import { clickOutside } from '$utils/toolkit/clickOutside';
 
   import IconAdd from '~icons/material-symbols/add';
   import IconDelete from '~icons/material-symbols/delete';
   import IconSave from '~icons/material-symbols/save';
   import IconClose from '~icons/material-symbols/close';
+  import IconCopy from '~icons/material-symbols/content-copy-sharp';
+  import IconArrowRight from '~icons/material-symbols/keyboard-arrow-right';
 
   // DEV OVERLAY PROP
   let { onClose = undefined }: { onClose?: () => void } = $props();
 
-  // 1. Load Data
-  let models = $state((window as any).__ADDON_STATE__ || []);
+  let isPortrait = $state(false);
+  let isSidebarCollapsed = $state(false);
+  let touchStartX = $state(0);
+
+  // Track Orientation
+  $effect(() => {
+    const mql = window.matchMedia('(orientation: portrait)');
+    const onChange = (e: MediaQueryListEvent | MediaQueryList) => {
+      isPortrait = e.matches;
+      isSidebarCollapsed = e.matches;
+    };
+    onChange(mql);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  });
+
+  // Load Data
+  let initialModels = (window as any).__CHESS_MODEL_CONFIGS__;
+  let isReviewerFallback = $state(false);
+
+  if (!initialModels && (window as any).CARD_CONFIG) {
+    // Reviewer Mode fallback (Single Note Type Context)
+    initialModels = [
+      {
+        modelName: (window as any).CARD_CONFIG.modelName,
+        cards: [
+          {
+            cardName: (window as any).CARD_CONFIG.cardName,
+            config: $state.snapshot(userConfig.opts),
+          },
+        ],
+      },
+    ];
+    isReviewerFallback = true;
+  } else if (!initialModels) {
+    initialModels = [];
+  }
+
+  let models = $state(initialModels);
   let activeModelIdx = $state(0);
   let activeCardIdx = $state(0);
   let initialPayloadJSON = $state(JSON.stringify(models));
@@ -27,7 +67,7 @@
 
   // Derive the complete current state dynamically, injecting the active config
   let currentPayloadJSON = $derived.by(() => {
-    if (models.length === 0) return "[]";
+    if (models.length === 0) return '[]';
     const snapshot = structuredClone($state.snapshot(models));
     if (snapshot[activeModelIdx] && snapshot[activeModelIdx].cards[activeCardIdx]) {
       snapshot[activeModelIdx].cards[activeCardIdx].config = $state.snapshot(userConfig.opts);
@@ -43,6 +83,19 @@
     }
   });
 
+  function handleTouchStart(e: TouchEvent) {
+    touchStartX = e.changedTouches[0].screenX;
+  }
+
+  function handleTouchEnd(e: TouchEvent) {
+    const touchEndX = e.changedTouches[0].screenX;
+    if (!isPortrait) return;
+
+    const swipeDistance = touchEndX - touchStartX;
+    if (swipeDistance > 50) isSidebarCollapsed = false; // Swipe right to expand
+    if (swipeDistance < -50) isSidebarCollapsed = true; // Swipe left to collapse
+  }
+
   function switchCard(newModelIdx: number, newCardIdx: number) {
     if (activeCard) {
       activeCard.config = $state.snapshot(userConfig.opts);
@@ -51,18 +104,18 @@
     activeCardIdx = newCardIdx;
   }
 
-  // 2. Fetch Menu Layout
-  let fullMenu = $derived.by(() => getMenuData(() => {}));
+  // Fetch Menu Layout
+  let fullMenu = $derived(getConfigMenuData());
   let sidebarTabs = $derived.by(() => fullMenu.filter((item) => item.children));
 
   let activeTabLabel = $state<string | undefined>();
   let activeTab = $derived(sidebarTabs.find((t) => t.label === activeTabLabel) || sidebarTabs[0]);
 
-  // 3. Select Option Builders
+  // Select Option Builders
   let modelOptions = $derived.by(() => {
     return models.map((m: any, i: number) => ({
       label: m.modelName,
-      value: i
+      value: i,
     }));
   });
 
@@ -70,7 +123,7 @@
     if (!activeModel) return [];
     return activeModel.cards.map((c: any, i: number) => ({
       label: c.cardName,
-      value: i
+      value: i,
     }));
   });
 
@@ -78,13 +131,19 @@
   function updateBaselineStructure(action: string, name?: string) {
     let baseline = JSON.parse(initialPayloadJSON);
 
-    switch(action) {
+    switch (action) {
       case 'addModel':
-        baseline.push({ modelName: name, cards: [{ cardName: 'Card 1', config: structuredClone(defaultConfig) }] });
+        baseline.push({
+          modelName: name,
+          cards: [{ cardName: 'Card 1', config: structuredClone(defaultConfig) }],
+        });
         break;
       case 'addCard':
         if (baseline[activeModelIdx]) {
-          baseline[activeModelIdx].cards.push({ cardName: name, config: $state.snapshot(userConfig.opts) });
+          baseline[activeModelIdx].cards.push({
+            cardName: name,
+            config: $state.snapshot(userConfig.opts),
+          });
         }
         break;
       case 'deleteModel':
@@ -101,7 +160,7 @@
   }
 
   async function handleNewModel() {
-    const name = prompt("Enter new Note Type name:");
+    const name = prompt('Enter new Note Type name:');
     if (name) {
       const w = window as any;
       if (typeof w.pycmd !== 'undefined') {
@@ -109,20 +168,23 @@
           modelName: name,
           frontHtml: generateFrontHtml(defaultConfig),
           backHtml: backTemplate,
-          css: defaultCss
+          css: defaultCss,
         });
-        w.pycmd(`ankiChess:createNoteType:${payload}`);
+        w.pycmd(`chessRs:createNoteType:${payload}`);
       }
 
       updateBaselineStructure('addModel', name);
 
-      models.push({ modelName: name, cards: [{ cardName: 'Card 1', config: structuredClone(defaultConfig) }] });
+      models.push({
+        modelName: name,
+        cards: [{ cardName: 'Card 1', config: structuredClone(defaultConfig) }],
+      });
       switchCard(models.length - 1, 0);
     }
   }
 
   async function handleNewCard() {
-    const name = prompt("Enter new Card name:");
+    const name = prompt('Enter new Card name:');
     if (name && activeModel) {
       const w = window as any;
       if (typeof w.pycmd !== 'undefined') {
@@ -131,9 +193,9 @@
           cardName: name,
           // Use current config so Anki DB matches local Svelte state
           frontHtml: generateFrontHtml($state.snapshot(userConfig.opts)),
-          backHtml: backTemplate
+          backHtml: backTemplate,
         });
-        w.pycmd(`ankiChess:addCard:${payload}`);
+        w.pycmd(`chessRs:addCard:${payload}`);
       }
 
       updateBaselineStructure('addCard', name);
@@ -144,11 +206,15 @@
   }
 
   async function handleDeleteModel() {
-    if (confirm(`Delete ${activeModel.modelName}?\n\nWARNING: This will delete all Anki notes associated with this type.`)) {
+    if (
+      confirm(
+        `Delete ${activeModel.modelName}?\n\nWARNING: This will delete all Anki notes associated with this type.`,
+      )
+    ) {
       const w = window as any;
       if (typeof w.pycmd !== 'undefined') {
         const payload = JSON.stringify({ modelName: activeModel.modelName });
-        w.pycmd(`ankiChess:deleteModel:${payload}`);
+        w.pycmd(`chessRs:deleteModel:${payload}`);
       }
 
       updateBaselineStructure('deleteModel');
@@ -164,9 +230,9 @@
       if (typeof w.pycmd !== 'undefined') {
         const payload = JSON.stringify({
           modelName: activeModel.modelName,
-          cardName: activeCard.cardName
+          cardName: activeCard.cardName,
         });
-        w.pycmd(`ankiChess:deleteCard:${payload}`);
+        w.pycmd(`chessRs:deleteCard:${payload}`);
       }
 
       updateBaselineStructure('deleteCard');
@@ -177,80 +243,127 @@
   }
 
   async function saveToAnki() {
-     if (activeCard) {
-        activeCard.config = $state.snapshot(userConfig.opts);
-     }
+    if (activeCard) {
+      activeCard.config = $state.snapshot(userConfig.opts);
+    }
 
-     const payload = JSON.stringify($state.snapshot(models));
-     const w = window as any;
+    const payload = JSON.stringify($state.snapshot(models));
+    const w = window as any;
 
-     let retries = 0;
-     while (typeof w.pycmd === 'undefined' && retries < 40) {
-         await new Promise(r => setTimeout(r, 50));
-         retries++;
-     }
+    let retries = 0;
+    while (typeof w.pycmd === 'undefined' && retries < 40) {
+      await new Promise((r) => setTimeout(r, 50));
+      retries++;
+    }
 
-     if (typeof w.pycmd !== 'undefined') {
-         try {
-             w.pycmd(`ankiChess:saveAll:${payload}`);
-             initialPayloadJSON = currentPayloadJSON;
-         } catch(e) {
-             alert("Bridge Error: Failed to send data to Anki.");
-         }
-     } else {
-         console.log("Dev Mode Save Payload:", JSON.parse(payload));
-         alert("Dev Mode: pycmd is undefined. Payload logged to console.");
-     }
+    if (typeof w.pycmd !== 'undefined') {
+      try {
+        w.pycmd(`chessRs:saveAll:${payload}`);
+        initialPayloadJSON = currentPayloadJSON;
+      } catch (e) {
+        alert('Bridge Error: Failed to send data to Anki.');
+      }
+    } else {
+      // Fallback: Copy to Clipboard for Web/Mobile
+      try {
+        const frontHtml = generateFrontHtml($state.snapshot(userConfig.opts));
+        navigator.clipboard.writeText(frontHtml);
+        alert(
+          'Config copied to clipboard!\n\nPaste this over your entire Front Template in Anki to update settings.',
+        );
+        initialPayloadJSON = currentPayloadJSON;
+      } catch (e) {
+        alert('Failed to copy to clipboard. Ensure you have clipboard permissions.');
+      }
+    }
   }
 </script>
 
-<div class="addon-layout">
+<!-- Touch handlers are swipe gestures for the sidebar, not controls -->
+<div
+  class="addon-layout"
+  role="presentation"
+  ontouchstart={handleTouchStart}
+  ontouchend={handleTouchEnd}
+  use:clickOutside={() => onClose?.()}
+>
   <header class="header-bar">
-    <div class="header-left">
-      <h2>Templates</h2>
-    </div>
 
     {#if models.length > 0}
       <div class="selectors">
-        <div class="control-group">
-          <CustomInputs
-            type="select"
-            label="Type"
-            value={activeModelIdx}
-            onChange={(val) => { if (typeof val === 'number') switchCard(val, 0); }}
-            options={modelOptions}
-            width="200px"
-          />
-          <button class="icon-action" onclick={handleNewModel} title="New Note Type"><IconAdd /></button>
-          <button class="icon-action danger" onclick={handleDeleteModel} disabled={models.length <= 1} title="Delete Note Type"><IconDelete /></button>
-        </div>
+        {#if isReviewerFallback}
+          <div class="control-group">
+            <span style="font-size: 1.1em; color: var(--text-primary);">
+              <b>Note:</b>&nbsp;{activeModel.modelName}
+            </span>
+            <span style="color: var(--text-muted); margin-left: 0.5em; font-size: 1em;">
+              <b>Card:</b>&nbsp;{activeCard.cardName}
+            </span>
+          </div>
+        {:else}
+          <div class="control-group">
+            <CustomInputs
+              type="select"
+              label="Type"
+              value={activeModelIdx}
+              onChange={(val) => {
+                if (typeof val === 'number') switchCard(val, 0);
+              }}
+              options={modelOptions}
+              width="200px"
+            />
+            <button class="icon-action" onclick={handleNewModel} title="New Note Type"
+              ><IconAdd /></button
+            >
+            <button
+              class="icon-action danger"
+              onclick={handleDeleteModel}
+              disabled={models.length <= 1}
+              title="Delete Note Type"><IconDelete /></button
+            >
+          </div>
 
-        <div class="control-group">
-          <CustomInputs
-            type="select"
-            label="Card"
-            value={activeCardIdx}
-            onChange={(val) => { if (typeof val === 'number') switchCard(activeModelIdx, val); }}
-            options={cardOptions}
-            width="200px"
-          />
-          <button class="icon-action" onclick={handleNewCard} title="New Card Side"><IconAdd /></button>
-          <button class="icon-action danger" onclick={handleDeleteCard} disabled={activeModel?.cards.length <= 1} title="Delete Card Side"><IconDelete /></button>
-        </div>
+          <div class="control-group">
+            <CustomInputs
+              type="select"
+              label="Card"
+              value={activeCardIdx}
+              onChange={(val) => {
+                if (typeof val === 'number') switchCard(activeModelIdx, val);
+              }}
+              options={cardOptions}
+              width="200px"
+            />
+            <button class="icon-action" onclick={handleNewCard} title="New Card Side"
+              ><IconAdd /></button
+            >
+            <button
+              class="icon-action danger"
+              onclick={handleDeleteCard}
+              disabled={activeModel?.cards.length <= 1}
+              title="Delete Card Side"><IconDelete /></button
+            >
+          </div>
+        {/if}
       </div>
     {:else}
-      <span class="no-data center-absolute">No chessRs templates found.</span>
+      <span class="no-data center-absolute"
+        >Install the <a href="https://ankiweb.net/shared/info/1300975327">add-on</a> for config management.</span
+      >
     {/if}
-
 
     <div class="header-right">
       <button class="save-btn" onclick={saveToAnki} disabled={models.length === 0 || !hasChanges}>
-        <IconSave /> Save
+        {#if userConfig.hasAddon || (window as any).__CHESS_MODEL_CONFIGS__}
+          <IconSave /> Save
+        {:else}
+          <IconCopy /> Copy HTML
+        {/if}
       </button>
 
-      <!-- DEV MODE ONLY EXIT BUTTON -->
+      <!-- REVIEW ONLY EXIT BUTTON -->
       {#if onClose}
-        <button class="dev-close-btn" onclick={onClose} title="Close Dev Overlay">
+        <button class="close-btn" onclick={onClose} title="Close Dev Overlay">
           <IconClose />
         </button>
       {/if}
@@ -258,19 +371,47 @@
   </header>
 
   <div class="main-body">
-    <nav class="sidebar">
+    <nav
+      class="sidebar"
+      class:collapsed={isPortrait && isSidebarCollapsed}
+      onpointerenter={(e) => {
+        if (isPortrait && e.pointerType === 'mouse') isSidebarCollapsed = false;
+      }}
+      onpointerleave={(e) => {
+        if (isPortrait && e.pointerType === 'mouse') isSidebarCollapsed = true;
+      }}
+    >
+      {#if isPortrait}
+        <button
+          class="collapse-btn"
+          onclick={(e) => {
+            e.stopPropagation();
+            isSidebarCollapsed = !isSidebarCollapsed;
+          }}
+          aria-label="Toggle Sidebar"
+        >
+          <span class="arrow-icon" class:flipped={!isSidebarCollapsed}>
+            <IconArrowRight />
+          </span>
+        </button>
+      {/if}
+
       {#each sidebarTabs as tab}
         <button
           class="tab-btn"
           class:active={activeTabLabel === tab.label}
-          onclick={() => activeTabLabel = tab.label}
+          onclick={() => {
+            activeTabLabel = tab.label;
+            if (isPortrait) isSidebarCollapsed = true;
+          }}
+          title={isPortrait && isSidebarCollapsed ? tab.label : ''}
         >
           {#if tab.icon}
             <span class="tab-icon">
               {#if typeof tab.icon === 'string'}
-                 <span class="material-symbols-sharp">{tab.icon}</span>
+                <span class="material-symbols-sharp">{tab.icon}</span>
               {:else}
-                 <tab.icon />
+                <tab.icon />
               {/if}
             </span>
           {/if}
@@ -279,7 +420,15 @@
       {/each}
     </nav>
 
-    <main class="content-area">
+    <!-- Tapping the content collapses the sidebar on narrow screens (a convenience; the
+         sidebar has its own toggle) -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <main
+      class="content-area"
+      onclick={() => {
+        if (isPortrait && !isSidebarCollapsed) isSidebarCollapsed = true;
+      }}
+    >
       {#key activeTabLabel}
         {#if activeTab && activeTab.children}
           <div class="settings-group">
@@ -288,27 +437,29 @@
             <div class="settings-list">
               {#each activeTab.children as item}
                 {#if item.type === 'separator'}
-                    <div class="separator"></div>
-                {:else if item}
-                    <div
-                      class="setting-row"
-                      class:sub-item={item.indent}
-                      transition:slide={{ duration: 250 }}
-                    >
-                      <div class="setting-info">
-                        <span class="setting-label">{item.label}</span>
-                        {#if item.tooltip}<span class="setting-desc">{item.tooltip}</span>{/if}
-                      </div>
-                      <div class="setting-control">
-                        <CustomInputs
-                          type={item.type as "number" | "select" | "toggle"}
-                          value={item.type === 'toggle' ? item.checked : item.value}
-                          onChange={item.type === 'toggle' ? item.onToggle : item.onChange}
-                          options={item.options}
-                          min={item.min} max={item.max} step={item.step}
-                        />
-                      </div>
+                  <div class="separator"></div>
+                {:else if item && item.type !== 'action'}
+                  <div
+                    class="setting-row"
+                    class:sub-item={item.indent}
+                    transition:slide={{ duration: 250 }}
+                  >
+                    <div class="setting-info">
+                      <span class="setting-label">{item.label}</span>
+                      {#if item.tooltip}<span class="setting-desc">{item.tooltip}</span>{/if}
                     </div>
+                    <div class="setting-control">
+                      <CustomInputs
+                        type={item.type as 'number' | 'select' | 'toggle'}
+                        value={item.type === 'toggle' ? item.checked : item.value}
+                        onChange={item.type === 'toggle' ? item.onToggle : item.onChange}
+                        options={item.options}
+                        min={item.min}
+                        max={item.max}
+                        step={item.step}
+                      />
+                    </div>
+                  </div>
                 {/if}
               {/each}
             </div>
@@ -320,75 +471,9 @@
 </div>
 
 <style lang="scss">
-  .addon-layout {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    width: 100%;
-    background: var(--surface-primary);
-    color: var(--text-primary);
-    font-family: sans-serif;
-  }
+  @use '$scss/_components/_settings-layout.scss';
 
-  /* --- HEADER --- */
   .header-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem; /* Ensures the middle section doesn't crash into the title/buttons */
-    padding: 0.8rem 1rem;
-    background: var(--surface-secondary);
-    border-bottom: 1px solid var(--surface-hover);
-    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-    z-index: 10;
-
-    .header-left, .header-right {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      min-width: 0;
-    }
-
-    h2 {
-      margin: 0;
-      font-size: 1.2rem;
-      font-weight: 600;
-      color: var(--status-pass);
-    }
-
-    .control-group {
-      display: flex;
-      align-items: center;
-      gap: 0.2rem;
-    }
-
-    .icon-action {
-      all: unset;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0.2rem;
-      border-radius: var(--border-radius-global);
-      cursor: pointer;
-      color: var(--text-muted);
-      transition: background 0.1s, color 0.1s;
-      font-size: 1.1rem;
-
-      &:hover:not(:disabled) {
-        background: var(--surface-hover);
-        color: var(--text-primary);
-      }
-
-      &.danger:hover:not(:disabled) {
-        color: var(--status-fail);
-      }
-
-      &:disabled {
-        opacity: 0.3;
-        cursor: not-allowed;
-      }
-    }
-
     .selectors {
       flex: 1; /* Take up all available unused space */
       display: flex;
@@ -400,128 +485,51 @@
       border-radius: var(--border-radius-global);
       border: var(--border-thin);
     }
-
     /* EMPTY STATE */
     .center-absolute {
       flex: 1;
       text-align: center;
       color: var(--text-muted);
     }
-
-    .save-btn {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      background: var(--status-pass);
-      color: white;
-      border: none;
-      padding: 0.6rem 1.2rem;
-      border-radius: var(--border-radius-global);
-      cursor: pointer;
-      font-weight: bold;
-      font-size: 0.95rem;
-      transition: opacity 0.2s;
-
-      &:hover:not(:disabled) { opacity: 0.9; }
-      &:disabled { opacity: 0.5; cursor: not-allowed; }
-    }
-
-    .dev-close-btn {
+    .close-btn {
       all: unset;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: var(--status-fail);
-      color: white;
-      border-radius: 50%;
-      width: 35px;
-      height: 35px;
       cursor: pointer;
-      font-size: 1.2rem;
-
-      &:hover { opacity: 0.8; }
-    }
-  }
-
-  /* --- BODY & SIDEBAR --- */
-  .main-body {
-    display: flex;
-    flex: 1;
-    overflow: hidden;
-  }
-
-  .sidebar {
-    width: 240px;
-    background: var(--surface-secondary);
-    border-right: 1px solid var(--surface-hover);
-    overflow-y: auto;
-    padding: 1rem 0;
-
-    .tab-btn {
-      all: unset;
-      box-sizing: border-box;
-      width: 100%;
-      padding: 0.8rem 1.5rem;
-      display: flex;
-      align-items: center;
-      gap: 0.8rem;
-      cursor: pointer;
-      font-size: 0.95rem;
-      transition: background 0.1s;
-      color: var(--text-muted);
-
-      .tab-icon {
-        font-size: 1.2rem;
-        display: flex;
-      }
-
-      &:hover {
-        background: var(--surface-hover);
-        color: var(--text-primary);
-      }
-
-      &.active {
-        background: var(--surface-primary);
-        border-left: 4px solid var(--status-pass);
-        color: var(--text-primary);
-        font-weight: 600;
-        padding-left: calc(1.5rem - 4px); /* Prevent layout shift */
-      }
-    }
-  }
-
-  /* --- CONTENT AREA --- */
-  .content-area {
-    flex: 1;
-    padding: 2rem 3rem;
-    overflow-y: auto;
-    background: var(--surface-primary);
-  }
-
-  .settings-group {
-    max-width: 800px;
-    margin: 0 auto;
-
-    .section-title {
-      margin-top: 0;
-      margin-bottom: 1.5rem;
       font-size: 1.5rem;
-      border-bottom: 1px solid var(--surface-hover);
-      padding-bottom: 0.5rem;
-      color: var(--text-primary);
+      padding: 0.2rem;
+      &:hover {
+        color: var(--status-fail);
+      }
     }
   }
-
-  .settings-list {
-    display: flex;
-    flex-direction: column;
-  }
-
   .setting-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
     padding: 1.2rem 0;
+
+    .setting-info {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      max-width: 70%;
+    }
+
+    .setting-label {
+      font-weight: 600;
+      font-size: 1rem;
+    }
+
+    .setting-control {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      min-width: 120px;
+    }
+    .setting-desc {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
 
     /* Hide border if followed by a separator */
     &:has(+ .separator) {
@@ -566,31 +574,11 @@
         }
       }
     }
+  }
 
-    .setting-info {
-      display: flex;
-      flex-direction: column;
-      gap: 0.3rem;
-      max-width: 70%;
-    }
-
-    .setting-label {
-      font-weight: 600;
-      font-size: 1rem;
-    }
-
-    .setting-desc {
-      font-size: 0.85rem;
-      color: var(--text-muted);
-      line-height: 1.4;
-    }
-
-    .setting-control {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      min-width: 120px;
-    }
+  .sidebar .tab-btn .tab-icon {
+    font-size: 1.2rem;
+    display: flex;
   }
 
   .separator {
@@ -599,5 +587,69 @@
     background: var(--text-muted);
     opacity: 0.3;
     margin: 1rem 0; /* Add nice breathing room between groups */
+  }
+
+  /* --- Mobile Overlay Overrides --- */
+  @media (orientation: portrait) {
+    .main-body {
+      position: relative; /* Anchor for absolute sidebar */
+    }
+
+    .sidebar {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 10;
+      width: 200px;
+      background: var(--surface-secondary);
+      transition: width 0.2s ease-in-out;
+      overflow-x: hidden;
+      box-shadow: 2px 0 8px rgba(0, 0, 0, 0.3);
+
+      &.collapsed {
+        width: 50px;
+        box-shadow: none;
+
+        :global(.tab-label) {
+          opacity: 0;
+        }
+      }
+
+      .collapse-btn {
+        all: unset;
+        box-sizing: border-box;
+        width: 200px;
+        padding: 0.6rem 1rem;
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+        font-size: 1.5rem;
+        color: var(--text-primary);
+
+        &:hover {
+          background: var(--surface-hover);
+        }
+
+        .arrow-icon {
+          display: flex;
+          transition: transform 0.3s ease-in-out;
+
+          &.flipped {
+            transform: rotateY(180deg);
+          }
+        }
+      }
+
+      .tab-btn {
+        width: 200px;
+        box-sizing: border-box;
+        white-space: nowrap; /* Prevents text from breaking during transition */
+      }
+    }
+
+    .content-area {
+      margin-left: 50px;
+    }
   }
 </style>

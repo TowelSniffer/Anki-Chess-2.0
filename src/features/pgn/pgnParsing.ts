@@ -1,0 +1,90 @@
+import type { CustomPgnGame } from '$Types/ChessStructs';
+import { validateFen, DEFAULT_POSITION } from 'chess.js';
+import { parse } from '@mliebelt/pgn-parser';
+
+interface ParsedObject {
+  parsedPgn: CustomPgnGame;
+  error?: string;
+}
+
+export const isFen = (str: string | undefined | null) =>
+  /^\s*([rnbqkbnrPNBRQK0-8]+\/){7}[rnbqkbnrPNBRQK0-8]+\s+[bw]/i.test(str || '');
+
+export function getPgnTagValue(pgn: string, tagName: string): string | boolean | null {
+    // Escapes special regex characters and looks for [_TagName "Value"]
+    const escapedTag = tagName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+    const regex = new RegExp(`\\[${escapedTag}\\s+"([^"]+)"\\]`);
+    const match = pgn.match(regex);
+
+    if (!match) return null;
+
+    // Convert "true"/"false" strings to actual booleans if applicable
+    const value = match[1];
+    if (value.toLowerCase() === 'true') return true;
+    if (value.toLowerCase() === 'false') return false;
+
+    return value;
+}
+
+export function parsePGN(rawPgn: string): ParsedObject {
+  /*
+   * Here we validate PGN or FEN strings and
+   */
+  let pgnCheck = rawPgn;
+  let errorMsg;
+  let parsed;
+
+  if (isFen(rawPgn)) {
+    // Check if FEN iput for AI mode
+    // Validate with chess.js and wrap in minimal pgn structure
+    const { ok, error } = validateFen(pgnCheck);
+
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const formattedDate = `${year}.${month}.${day}`;
+
+    if (error) {
+      console.warn(error);
+      errorMsg = error;
+    }
+    const fen = ok ? pgnCheck : DEFAULT_POSITION;
+    const setup = pgnCheck ? `\n[SetUp "1"]` : '';
+    pgnCheck = `[Date "${formattedDate}"]\n[FEN "${fen}"]${setup}\n\n*`;
+  }
+
+  // Attempt parsing and log error
+  try {
+    parsed = parse(pgnCheck, { startRule: 'game' }) as unknown as CustomPgnGame;
+    errorMsg = undefined; // Clear previous errors on success
+  } catch (e) {
+    const pgnFallback = `[Event "AI Practice"]\n[FEN "${DEFAULT_POSITION}"]\n[SetUp "1"]\n\n*`;
+    parsed = parse(pgnFallback, { startRule: 'game' }) as unknown as CustomPgnGame;
+    errorMsg = e instanceof Error ? e.message : 'Invalid PGN format';
+    console.warn(errorMsg);
+  }
+  if (parsed) {
+    parsed.tags ??= {};
+    parsed.tags.White = parsed.tags.White ?? 'White'
+    parsed.tags.Black = parsed.tags.Black ?? 'Black';
+  }
+
+
+  return { parsedPgn: parsed, error: errorMsg };
+}
+
+export function classifyMove(prevEval: number, currEval: number): '$4' | '$2' | '$6' | '' {
+  const prev = prevEval;
+  const curr = 100 - currEval;
+
+  // Calculate the evaluation loss for the player who made the move
+  const loss = prev - curr;
+
+  // Standard threshold values (can be adjusted to your preference)
+  if (loss >= 25) return '$4';
+  if (loss >= 14) return '$2';
+  if (loss >= 5) return '$6';
+
+  return '';
+}

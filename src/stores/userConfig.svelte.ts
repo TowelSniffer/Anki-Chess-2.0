@@ -1,14 +1,11 @@
 import type { UserConfigOpts } from '$Types/UserConfig';
 import defaultConfig from '$anki/default_config.json';
-import { updateAnkiChessTemplate, checkAnkiConnection, generateFrontHtml } from '$anki/ankiConnect';
+import { generateFrontHtml } from '$anki/ankiConnect';
 import { copyToClipboard } from '$utils/toolkit/copyToClipboard';
 
 export class UserConfig {
   opts = $state<UserConfigOpts>(this.#readConfigFromWindow());
-
-  isAnkiConnect = $state(false);
-  hasAddon = $state(false);
-
+  hasAddon = $state(false); // Is anki chess companion addon installed?
   lastSavedState = $state($state.snapshot(this.opts));
 
   constructor() {
@@ -29,6 +26,43 @@ export class UserConfig {
    * GETTERS
    */
 
+  /**
+   * Engine choices the addon remembers for the user, in its own config file
+   * (_anki_chess_config.json), so they survive Anki restarts without saving a card's config.
+   * They are shared by review and the PGN editor.
+   */
+  get enginePrefs() {
+    return {
+      addonEngineIndex: this.opts.addonEngineIndex,
+      batchEngineIndex: this.opts.batchEngineIndex,
+      batchMoveTime: this.opts.batchMoveTime,
+    };
+  }
+
+  /** Applies the addon's remembered engine choices over the card's own config (review) */
+  #applySavedEnginePrefs() {
+    const saved = (window as any).__ADDON_CONFIG_STATE__?.editor_user_config;
+    if (!saved) return;
+    for (const key of Object.keys(this.enginePrefs) as (keyof UserConfig['enginePrefs'])[]) {
+      const value = saved[key];
+      if (typeof value !== 'number' || this.opts[key] === value) continue;
+      this.opts[key] = value;
+      // Not an unsaved change to the card's config
+      if (this.lastSavedState) this.lastSavedState[key] = value;
+    }
+  }
+
+  get editorOptions() {
+    // Saved Config options for Editor window
+    return {
+      addonEngineIndex: this.opts.addonEngineIndex,
+      analysisTime: this.opts.analysisTime,
+      analysisLines: this.opts.analysisLines,
+      batchEngineIndex: this.opts.batchEngineIndex,
+      batchMoveTime: this.opts.batchMoveTime,
+    };
+  }
+
   get saveDue(): boolean {
     return JSON.stringify($state.snapshot(this.opts)) !== JSON.stringify(this.lastSavedState);
   }
@@ -41,7 +75,7 @@ export class UserConfig {
 
     // Update legacy state tracking
     if (typeof window !== 'undefined' && window.USER_CONFIG) {
-      this.lastSavedState = { ...window.USER_CONFIG };
+      this.lastSavedState = { ...window.USER_CONFIG } as UserConfigOpts;
     } else if (typeof window !== 'undefined') {
       this.lastSavedState = $state.snapshot(this.opts);
     }
@@ -92,26 +126,26 @@ export class UserConfig {
     const root = typeof document !== 'undefined' ? document.getElementById('chessRs-root') : null;
     if (root && root.getAttribute('data-mode') === 'addon-settings') {
       this.hasAddon = true; // We know the add-on is running
-      return;               // Exit early! Do NOT fire the handshake here.
+      return; // Exit early! Do NOT fire the handshake here.
     }
 
-    // 2. Normal Handshake for the Reviewer Board
+    // 2. Normal Handshake for the anki Reviewer
     const w = window as any;
     if (typeof w.pycmd !== 'undefined') {
       try {
-        w.pycmd('ankiChess:handshake');
+        const engineInx = this.opts.addonEngineIndex ?? 0;
+        w.pycmd(`chessRs:handshake:${engineInx}`);
       } catch (e) {
-        console.warn("Handshake skipped/failed.");
+        console.warn('Handshake skipped/failed.');
       }
 
       await new Promise((r) => setTimeout(r, 50));
       if (w.ANKI_CHESS_ADDON_INSTALLED === true) {
         this.hasAddon = true;
+        // The editor window already loads these as its config
+        if (!w.__ANKI_DECKS__) this.#applySavedEnginePrefs();
       }
     }
-
-    // 3. Check for AnkiConnect
-    this.isAnkiConnect = await checkAnkiConnection();
   }
 
   async save() {
@@ -119,28 +153,18 @@ export class UserConfig {
 
     this.lastSavedState = $state.snapshot(this.opts);
 
-    // --- STRATEGY 1: ankiChess companion addon ---
+    // --- STRATEGY 1: chessRs companion addon ---
     if (this.hasAddon) {
       // We send just the config. Python can figure out the current model.
       const payload = JSON.stringify({
         config: this.lastSavedState,
         cardName: window.CARD_CONFIG?.cardName,
       });
-      pycmd(`ankiChess:saveConfig:${payload}`);
+      pycmd(`chessRs:saveConfig:${payload}`);
       return;
     }
 
-    // --- STRATEGY 2: AnkiConnect (Fallback) ---
-    if (window.CARD_CONFIG && this.isAnkiConnect) {
-      updateAnkiChessTemplate(
-        window.CARD_CONFIG['modelName'],
-        window.CARD_CONFIG['cardName'],
-        this.lastSavedState,
-      );
-      return;
-    }
-
-    // --- STRATEGY 3: Clipboard (Mobile/Manual) ---
+    // --- STRATEGY 2: Clipboard (Mobile/Manual) ---
     console.warn('No connection found. Settings copied to clipboard.');
     const clipboardString = generateFrontHtml(this.lastSavedState);
     copyToClipboard(clipboardString);

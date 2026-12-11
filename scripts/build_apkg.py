@@ -42,7 +42,7 @@ final_front = final_front.replace('__VERSION__', version)
 final_css = RAW_CSS.replace('__VERSION__', version)
 final_back = RAW_BACK
 
-ankichess_model = genanki.Model(
+chessRs_model = genanki.Model(
   MODEL_ID,
   'AnkiChess Model',
   fields=[
@@ -80,7 +80,7 @@ example_html = """
 
 # Add a placeholder note (Anki requires at least one note to import a deck,
 note = genanki.Note(
-  model=ankichess_model,
+  model=chessRs_model,
   fields=[example_pgn, example_html]
 )
 deck.add_note(note)
@@ -99,12 +99,12 @@ print(f"Bundling {len(media_files)} media files...")
 # --- EXPORT APKG ---
 package = genanki.Package(deck)
 package.media_files = media_files
-apkg_path = os.path.join(os.path.dirname(__file__), '../dist-anki/ankichess.apkg')
+apkg_path = os.path.join(os.path.dirname(__file__), '../dist-anki/chessRs.apkg')
 package.write_to_file(apkg_path)
 print(f"Success: {os.path.basename(apkg_path)} created.")
 
 # --- EXPORT RELEASE ZIPs (For Companion Add-on) ---
-main_zip_path = os.path.join(os.path.dirname(__file__), '../dist-anki/anki-chess-release.zip')
+main_zip_path = os.path.join(os.path.dirname(__file__), '../dist-anki/chessRs-release.zip')
 sf_zip_path = os.path.join(os.path.dirname(__file__), f'../dist-anki/stockfish-v{stockfish_version}.zip')
 
 with zipfile.ZipFile(main_zip_path, 'w', zipfile.ZIP_DEFLATED) as main_zip, \
