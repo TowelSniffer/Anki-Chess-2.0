@@ -18,6 +18,9 @@
   // Cap max hash to 50% of available system RAM (in MB)
   const maxHashMB = Math.floor((systemRamGB * 1024) / 2);
 
+  // A fresh config may not have these yet
+  if (!Array.isArray(rawConfig.blacklist)) rawConfig.blacklist = [];
+
   // Migrate old config format to new array format
   if (!rawConfig.engines) {
     rawConfig.engines = [];
@@ -145,7 +148,8 @@
   // Dedicated MCTS Detection Helper
   function detectMCTS(engine: any): boolean {
     // A. Robust Check: Look for neural net specific UCI options
-    if (engine.custom_options) {
+    // (engine is undefined while no engine is configured)
+    if (engine?.custom_options) {
       const keys = Object.keys(engine.custom_options).map(k => k.toLowerCase());
       if (keys.includes('cpuct') || keys.includes('weightsfile')) return true;
     }
@@ -201,7 +205,7 @@
 
   function resetEngineOptions() {
     const engine = config.engines[activeEngineIdx];
-    if (!engine.custom_options) return;
+    if (!engine?.custom_options) return;
 
     for (const key in engine.custom_options) {
       // Skip anything defined in promotedOptions

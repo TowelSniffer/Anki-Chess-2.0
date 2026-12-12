@@ -57,6 +57,14 @@
     initialModels = [];
   }
 
+  // Settings added after a card type was saved aren't in its stored config yet: fill them in
+  // from the defaults, so they show a value (and the save button doesn't light up for them)
+  for (const model of initialModels) {
+    for (const card of model.cards ?? []) {
+      card.config = { ...defaultConfig, ...card.config };
+    }
+  }
+
   let models = $state(initialModels);
   let activeModelIdx = $state(0);
   let activeCardIdx = $state(0);
@@ -447,7 +455,7 @@
       {#each sidebarTabs as tab}
         <button
           class="tab-btn"
-          class:active={activeTabLabel === tab.label}
+          class:active={activeTab?.label === tab.label}
           onclick={() => {
             activeTabLabel = tab.label;
             if (isPortrait) isSidebarCollapsed = true;
