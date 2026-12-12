@@ -35,7 +35,7 @@
       label: 'Timed',
       subtitle: 'Mate in 3',
       description:
-        'This uses a 10 Second timer with a 1 second increment. Timer can be disabled by Setting value to zero',
+        'This uses a 10 Second timer with a 1 second increment. Timer can be disabled by setting value to zero',
       pgn: puzzlePgn,
       boardMode: 'Puzzle' as BoardModes,
       configOverride: { flipPgn: false, timer: 10000 },
@@ -103,7 +103,7 @@
 
 {#snippet demoBoardSnippet()}
   <div class="demo-wrapper" style="width: 100%; max-width: 400px; aspect-ratio: 1; margin: 0 auto;">
-    <h2>Try Tome Example Presets</h2>
+    <h2>Example Presets</h2>
 
     <div style="display:flex; gap: 1rem; justify-content: space-evenly; margin-bottom: 1rem;">
       <CustomInputs
