@@ -1,7 +1,7 @@
 {
   "name": "chessRs",
   "private": true,
-  "version": "1.4.00",
+  "version": "1.4.01",
   "type": "module",
   "scripts": {
     "test:e2e": "docker run --rm --network='host' -u $(id -u):$(id -g) -v $(pwd):/work/ -w /work/ mcr.microsoft.com/playwright:v1.58.2-jammy npx playwright test",
