@@ -6,6 +6,7 @@ export interface UserConfigOpts {
   disableAltLineArrows: boolean;
   singleClickMove: boolean;
   animationTime: number;
+  playerBars: boolean;
   handicap: number;
   autoAdvance: boolean;
   timerAdvance: boolean;

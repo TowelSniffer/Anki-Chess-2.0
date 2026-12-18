@@ -3,6 +3,7 @@
   import ButtonsContainer from '$components/ButtonsContainer.svelte';
   import PromotePopup from '$components/PromotePopup.svelte';
   import PgnViewer from '$components/PgnViewer.svelte';
+  import PlayerBar from '$components/PlayerBar.svelte';
   import GameProvider from '$components/Providers/GameProvider.svelte';
   import EngineAnalysis from '$components/EngineAnalysis.svelte';
   import HelpWrapper from '$components/HelpWrapper.svelte';
@@ -96,6 +97,14 @@
     };
   });
 
+  // Player bars above and below the board (review only: the editor has its own layout)
+  const showPlayerBars = $derived(userConfig.opts.playerBars && !isEditorWindow);
+  $effect(() => {
+    // Makes room for the bars in the board size formulas (see app.scss)
+    document.documentElement.classList.toggle('player-bars', showPlayerBars);
+    return () => document.documentElement.classList.remove('player-bars');
+  });
+
   // Max Board Size setting: read by the board size formulas in _globals.scss
   $effect(() => {
     const size = Math.max(300, Number(userConfig.opts.maxBoardSize) || 1000);
@@ -182,11 +191,17 @@
         <PgnViewer />
       </div>
     </div>
-    <div id="board-container">
+    <div id="board-container" class:player-bars={showPlayerBars}>
       {#if import.meta.env.DEV}
         <DevMenu />
       {/if}
+      {#if showPlayerBars}
+        <PlayerBar position="top" />
+      {/if}
       <ChessgroundBoard />
+      {#if showPlayerBars}
+        <PlayerBar position="bottom" />
+      {/if}
       <PromotePopup />
     </div>
     {#if showInlineSidebar}
@@ -224,7 +239,7 @@
       color: var(--text-primary);
       border: var(--border-thin);
       border-radius: var(--border-radius-global);
-      max-height: var(--board-size);
+      max-height: calc(var(--board-size) + $player-bar * 2);
       max-width: min(calc(var(--board-size) * 0.65), 500px);
       margin-top: 1px;
       overflow: scroll;
@@ -265,13 +280,17 @@
     @media (orientation: portrait) {
       #commentBox {
         width: var(--board-size);
-        height: calc(99dvh - var(--board-size) - 6px);
+        height: calc(99dvh - var(--board-size) - $player-bar * 2 - 6px);
         min-height: 200px;
         max-width: 99dvw;
       }
     }
     #board-container {
       aspect-ratio: 1 / 1;
+      /* Taller than wide with the player bars: as a square it would overflow phones */
+      &.player-bars {
+        aspect-ratio: auto;
+      }
       contain: layout; /* Helps WebKit keep layout calculations isolated */
       grid-area: two;
     }

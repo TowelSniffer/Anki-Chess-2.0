@@ -31,6 +31,7 @@ if (import.meta.env.DEV) (window as any).USER_CONFIG = {
   "boardTheme": "wood",
   "addonEngineIndex": -1,
   "maxBoardSize": 1000,
+  "playerBars": true,
   "batchEngineIndex": -2,
   "batchMoveTime": 0.4,
   "addonEngineAiIndex": -1,

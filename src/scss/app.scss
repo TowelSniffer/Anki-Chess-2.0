@@ -127,3 +127,9 @@ hr {
     transform: translate(-50%, -100%) scale(1); /* Final position */
   }
 }
+
+/* Player bars on: room above and below the board. Set on the root, where --board-size is
+   computed from it (App.svelte toggles the class). */
+:root.player-bars {
+  --player-bar: clamp(18px, 3.4dvh, 28px);
+}

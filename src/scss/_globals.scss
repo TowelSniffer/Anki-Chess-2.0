@@ -32,13 +32,15 @@ $board-max-width: var(--board-max-size, 800px);
 $board-max-width-portrait: 600px;
 $board-border-width: 8px;
 $board-border: $board-border-width solid grey;
+/* --player-bar: height of the player bars above and below the board, 0px when off */
+$player-bar: var(--player-bar, 0px);
 $board-size-calc: min(
-  max(calc(100dvh - calc($board-border-width * 0.5)), 300px),
+  max(calc(100dvh - calc($board-border-width * 0.5) - calc($player-bar * 2)), 300px),
   max(calc(100dvw - calc($board-border-width * 0.5) - 35dvw), 300px),
   $board-max-width
 );
 $board-size-calc-portrait: min(
-  max(calc(100dvh - $board-border-width), 300px),
+  max(calc(100dvh - $board-border-width - calc($player-bar * 2)), 300px),
   max(calc(100dvw - $board-border-width), 200px),
   $board-max-width-portrait
 );

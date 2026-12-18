@@ -1,3 +1,4 @@
+import { swapPlayers } from '$features/pgn/players';
 import type { CustomPgnGame, CustomPgnMove, CustomGameComment } from '$Types/ChessStructs';
 import { DEFAULT_POSITION } from 'chess.js';
 
@@ -24,7 +25,8 @@ export function mirrorPGN(parsedPGN: CustomPgnGame, mirrorState: MirrorState): M
         parsedPGN.tags.White.toLowerCase() !== 'white' &&
         parsedPGN.tags.Black.toLowerCase() !== 'black'
       ) {
-        [parsedPGN.tags.Black, parsedPGN.tags.White] = [parsedPGN.tags.White, parsedPGN.tags.Black];
+        // Names, ratings, titles and the result all change sides
+        swapPlayers(parsedPGN.tags as Record<string, unknown>);
       }
     }
     if (parsedPGN.gameComment) {
