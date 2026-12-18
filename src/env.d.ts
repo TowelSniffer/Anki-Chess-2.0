@@ -32,10 +32,15 @@ declare global {
       clozeField: string;
     };
     __ANKI_DECKS__?: string[];
+    /** The import window's saved state (see GameImporter.svelte) */
     __LAST_IMPORT__?: {
+      tab?: string;
       user?: string;
       platform?: 'lichess' | 'chesscom';
       games?: unknown[] | string;
+      filters?: Record<string, unknown>;
+      studyQuery?: string;
+      token?: string;
     };
   }
   const showAnswer: () => void | any;

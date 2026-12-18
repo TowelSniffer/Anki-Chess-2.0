@@ -1,118 +1,123 @@
 <script lang="ts">
+  import { getContext } from 'svelte';
   import GameThumbnail from './GameThumbnail.svelte';
+  import PuzzleImportTab from './PuzzleImportTab.svelte';
   import IconClose from '~icons/material-symbols/close-sharp';
   import { Chess } from 'chess.js';
+  import type { GameStore } from '$stores/gameStore.svelte';
   import { getPgnTagValue } from '$features/pgn/pgnParsing';
+  import { parseMultiPgn, setPgnTag, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
   import lichessEcoDictionary from '$assets/lichess_ECO_Dictionary.json';
+
+  /**
+   * Import window of the PGN editor: games (Lichess, Chess.com), Lichess studies and Lichess
+   * puzzles. Everything is fetched from the sites' public APIs by this page; a Lichess token
+   * is only needed for private studies and the user's own puzzle history.
+   */
 
   let { onClose }: { onClose: () => void } = $props();
 
-  let username = $state(window.__LAST_IMPORT__?.user || '');
-  let platform = $state<'lichess' | 'chesscom'>(window.__LAST_IMPORT__?.platform || 'lichess');
+  const gameStore = getContext<GameStore>('GAME_STORE');
+
+  type Platform = 'lichess' | 'chesscom';
+  type Speed = 'any' | 'bullet' | 'blitz' | 'rapid' | 'classical' | 'correspondence';
+  interface GameFilters {
+    max: number;
+    speed: Speed;
+    color: 'any' | 'white' | 'black';
+    opponent: string;
+    ratedOnly: boolean;
+    from: string; // yyyy-mm-dd, '' for no limit
+    to: string;
+  }
+  interface GameRow {
+    id: string;
+    title: string;
+    pgn: string;
+    fen: string;
+    lastMove: string[];
+    result: string;
+    opening: string;
+    date: string;
+  }
+
+  const saved = (window.__LAST_IMPORT__ ?? {}) as Record<string, any>;
+  const DEFAULT_FILTERS: GameFilters = {
+    max: 15,
+    speed: 'any',
+    color: 'any',
+    opponent: '',
+    ratedOnly: false,
+    from: '',
+    to: '',
+  };
+
+  // Editing an existing note: replacing the editor's chapters would drop that note's cards,
+  // so imports can only be added to them
+  const editingNote = !!window.__EDITOR_NOTE__;
+
+  type Tab = 'games' | 'studies' | 'puzzles';
+  let tab = $state<Tab>(['studies', 'puzzles'].includes(saved.tab) ? saved.tab : 'games');
+  let puzzleState = $state<Record<string, unknown>>(saved.puzzles ?? {});
+  let addToChapters = $state(editingNote);
+  let loading = $state(false);
+  let error = $state('');
+
+  // --- Games ---
+  let username = $state<string>(saved.user || '');
+  let platform = $state<Platform>(saved.platform === 'chesscom' ? 'chesscom' : 'lichess');
+  let filters = $state<GameFilters>({ ...DEFAULT_FILTERS, ...(saved.filters ?? {}) });
+  let showFilters = $state(false);
 
   // Safely handle both array and string states
-  const rawGames = window.__LAST_IMPORT__?.games;
-  const cachedGames = Array.isArray(rawGames)
+  const rawGames = saved.games;
+  const cachedGames: GameRow[] = Array.isArray(rawGames)
     ? rawGames
     : typeof rawGames === 'string'
       ? JSON.parse(rawGames)
       : [];
+  let games = $state<GameRow[]>(cachedGames);
 
-  let games = $state<any[]>(cachedGames);
-  let loading = $state(false);
-  let error = $state('');
+  const filtersActive = $derived(
+    filters.speed !== 'any' ||
+      filters.color !== 'any' ||
+      !!filters.opponent.trim() ||
+      filters.ratedOnly ||
+      !!filters.from ||
+      !!filters.to,
+  );
 
-  async function fetchGames() {
-    if (!username.trim()) return;
-    loading = true;
-    error = '';
+  // --- Studies ---
+  let studyQuery = $state<string>(saved.studyQuery || '');
+  let token = $state<string>(saved.token || '');
+  let tokenUser = $state('');
+  let showTokenHelp = $state(false);
+  let studies = $state<{ id: string; name: string; updated: string }[]>([]);
+  let study = $state<{ id: string; name: string } | null>(null);
+  let chapters = $state<
+    { title: string; pgn: string; fen: string; lastMove: string[]; selected: boolean }[]
+  >([]);
+  const selectedChapters = $derived(chapters.filter((c) => c.selected));
 
-    const chess = new Chess();
-    games = [];
+  // The brackets are percent-encoded: left raw, they can be mangled on the way to the browser
+  // and Lichess then opens the page with nothing ticked
+  const TOKEN_URL =
+    'https://lichess.org/account/oauth/token/create?scopes%5B%5D=study:read&scopes%5B%5D=puzzle:read&description=AnkiChess';
 
-    // Helper function to parse PGN
-    const extractBoardState = (pgnString: string) => {
-      try {
-        chess.loadPgn(pgnString);
-        const history = chess.history({ verbose: true });
-        const lastMoveData = history.at(-1);
-        return {
-          fen: chess.fen(),
-          lastMove: lastMoveData ? [lastMoveData.from, lastMoveData.to] : [],
-        };
-      } catch {
-        return { fen: 'start', lastMove: [] }; // Fallback
-      }
-    };
-
-    try {
-      if (platform === 'lichess') {
-        const res = await fetch(
-          `https://lichess.org/api/games/user/${username}?max=15&pgnInJson=true`,
-          {
-            headers: { Accept: 'application/x-ndjson' },
-          },
-        );
-        if (!res.ok) throw new Error('Failed to fetch Lichess games');
-        const text = await res.text();
-        games = text
-          .trim()
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => {
-            const data = JSON.parse(line);
-            const pgn = data.pgn;
-            const state = extractBoardState(pgn);
-
-            return {
-              id: data.id,
-              title: `${data.players.white.user?.name || 'Anonymous'} vs ${data.players.black.user?.name || 'Anonymous'}`,
-              pgn: pgn,
-              fen: state.fen,
-              lastMove: state.lastMove,
-              result: getGameResult(pgn, username),
-              opening: getOpeningName(pgn),
-              date: getFormattedDate(pgn),
-            };
-          });
-      } else {
-        const res = await fetch(`https://api.chess.com/pub/player/${username}/games/archives`);
-        if (!res.ok) throw new Error('Failed to fetch Chess.com archives');
-        const { archives } = await res.json();
-
-        let collected = [];
-        for (let i = archives.length - 1; i >= 0 && collected.length < 15; i--) {
-          const mRes = await fetch(archives[i]);
-          const { games: monthGames } = await mRes.json();
-          collected.push(...monthGames.reverse());
-        }
-
-        games = collected.slice(0, 15).map((g) => {
-          const pgn = g.pgn;
-          const state = extractBoardState(pgn);
-
-          return {
-            id: g.url,
-            title: `${g.white.username} vs ${g.black.username}`,
-            pgn: pgn,
-            fen: state.fen,
-            lastMove: state.lastMove,
-            result: getGameResult(pgn, username),
-            opening: getOpeningName(pgn),
-            date: getFormattedDate(pgn),
-          };
-        });
-      }
-    } catch (err: any) {
-      error = err.message || 'An error occurred';
-    } finally {
-      loading = false;
-      if (typeof pycmd !== 'undefined') {
-        pycmd(
-          `chessRs:saveImportTargets:${JSON.stringify({ user: username, platform: platform, games: games })}`,
-        );
-      }
-    }
+  function saveState() {
+    if (typeof pycmd === 'undefined') return;
+    pycmd(
+      `chessRs:saveImportTargets:${JSON.stringify({
+        tab,
+        user: username,
+        platform,
+        filters: $state.snapshot(filters),
+        games: $state.snapshot(games).slice(0, 30), // keep the config file small
+        studyQuery,
+        token,
+        puzzles: $state.snapshot(puzzleState),
+      })}`,
+    );
   }
 
   // getPgnTagValue may coerce "true"/"false" to booleans; these fields always want text
@@ -121,11 +126,134 @@
     return value == null ? '' : String(value);
   }
 
+  function boardState(pgn: string, chess: Chess) {
+    try {
+      chess.loadPgn(pgn);
+      const last = chess.history({ verbose: true }).at(-1);
+      return { fen: chess.fen(), lastMove: last ? [last.from, last.to] : [] };
+    } catch {
+      return { fen: 'start', lastMove: [] }; // Fallback
+    }
+  }
+
+  function gameRow(id: string, title: string, pgn: string, chess: Chess): GameRow {
+    return {
+      id,
+      title,
+      pgn,
+      ...boardState(pgn, chess),
+      result: getGameResult(pgn, username),
+      opening: getOpeningName(pgn),
+      date: getFormattedDate(pgn),
+    };
+  }
+
+  const dayStart = (date: string) => new Date(`${date}T00:00:00`).getTime();
+  const dayEnd = (date: string) => new Date(`${date}T23:59:59`).getTime();
+
+  function httpError(res: Response, what: string): Error {
+    if (res.status === 429) return new Error('Too many requests: wait a minute and try again.');
+    if (res.status === 401) return new Error('Lichess rejected the token. Check it and try again.');
+    if (res.status === 404) return new Error(`${what} not found.`);
+    return new Error(`${what}: request failed (${res.status}).`);
+  }
+
+  // ---------------------------------------------------------------- games
+
+  async function fetchLichessGames(chess: Chess): Promise<GameRow[]> {
+    const params = new URLSearchParams({ max: String(filters.max), pgnInJson: 'true' });
+    if (filters.speed !== 'any') params.set('perfType', filters.speed);
+    if (filters.color !== 'any') params.set('color', filters.color);
+    if (filters.opponent.trim()) params.set('vs', filters.opponent.trim());
+    if (filters.ratedOnly) params.set('rated', 'true');
+    if (filters.from) params.set('since', String(dayStart(filters.from)));
+    if (filters.to) params.set('until', String(dayEnd(filters.to)));
+
+    const res = await fetch(
+      `https://lichess.org/api/games/user/${encodeURIComponent(username.trim())}?${params}`,
+      { headers: { Accept: 'application/x-ndjson' } },
+    );
+    if (!res.ok) throw httpError(res, 'Lichess user');
+    const text = await res.text();
+    return text
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const data = JSON.parse(line);
+        const title = `${data.players.white.user?.name || 'Anonymous'} vs ${data.players.black.user?.name || 'Anonymous'}`;
+        return gameRow(data.id, title, data.pgn, chess);
+      });
+  }
+
+  async function fetchChesscomGames(chess: Chess): Promise<GameRow[]> {
+    const user = username.trim().toLowerCase();
+    const res = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
+    if (!res.ok) throw httpError(res, 'Chess.com user');
+    const { archives } = (await res.json()) as { archives: string[] };
+
+    const from = filters.from ? dayStart(filters.from) : -Infinity;
+    const to = filters.to ? dayEnd(filters.to) : Infinity;
+    const opponent = filters.opponent.trim().toLowerCase();
+    // Chess.com calls correspondence "daily" and has no classical time class
+    const timeClass = filters.speed === 'correspondence' ? 'daily' : filters.speed;
+
+    const keep = (g: any) => {
+      const time = (g.end_time ?? 0) * 1000;
+      if (time < from || time > to) return false;
+      if (timeClass !== 'any' && g.time_class !== timeClass) return false;
+      if (filters.ratedOnly && !g.rated) return false;
+      const white = String(g.white?.username ?? '').toLowerCase();
+      const black = String(g.black?.username ?? '').toLowerCase();
+      if (filters.color === 'white' && white !== user) return false;
+      if (filters.color === 'black' && black !== user) return false;
+      if (opponent && white !== opponent && black !== opponent) return false;
+      return !!g.pgn;
+    };
+
+    // Archives are one per month, oldest first. Walk back from the newest until there are
+    // enough games, the months are older than the From date, or 36 months were read.
+    const collected: any[] = [];
+    let monthsRead = 0;
+    for (let i = archives.length - 1; i >= 0 && collected.length < filters.max; i--) {
+      const [year, month] = archives[i].split('/').slice(-2).map(Number);
+      if (new Date(year, month - 1, 1).getTime() > to) continue; // month after the To date
+      if (new Date(year, month, 1).getTime() < from) break; // month ended before the From date
+      if (++monthsRead > 36) break;
+
+      const monthRes = await fetch(archives[i]);
+      if (!monthRes.ok) throw httpError(monthRes, 'Chess.com games');
+      const { games: monthGames } = await monthRes.json();
+      collected.push(...[...monthGames].reverse().filter(keep));
+    }
+
+    return collected
+      .slice(0, filters.max)
+      .map((g) => gameRow(g.url, `${g.white.username} vs ${g.black.username}`, g.pgn, chess));
+  }
+
+  async function fetchGames() {
+    if (!username.trim() || loading) return;
+    loading = true;
+    error = '';
+    games = [];
+
+    try {
+      const chess = new Chess();
+      games = platform === 'lichess' ? await fetchLichessGames(chess) : await fetchChesscomGames(chess);
+    } catch (err: any) {
+      error = err.message || 'An error occurred';
+    } finally {
+      loading = false;
+      saveState();
+    }
+  }
+
   function getGameResult(pgn: string, targetUsername: string) {
     const white = tagText(pgn, 'White').toLowerCase();
     const result = tagText(pgn, 'Result');
 
-    const isWhite = white === targetUsername.toLowerCase();
+    const isWhite = white === targetUsername.trim().toLowerCase();
 
     if (result === '1/2-1/2') return 'Drew';
     if (isWhite) return result === '1-0' ? 'Won' : 'Lost';
@@ -146,66 +274,420 @@
     return new Date(dateTag.replace(/\./g, '-')).toLocaleDateString();
   }
 
-  function loadGame(pgn: string) {
-    if ((window as any).updateRawPgn) {
+  // ---------------------------------------------------------------- loading into the editor
+
+  /** The section context chapters belong to in the editor (its study name) */
+  function contextSection(): string {
+    return (
+      gameStore.playlistCache.find((x) => x.section && x.section !== FLASHCARD_SECTION)?.section ||
+      'Chapters'
+    );
+  }
+
+  /**
+   * Replaces the editor's chapters with a PGN, or adds it to them: as context chapters, or in
+   * the given section
+   */
+  function loadIntoEditor(pgn: string, section?: string) {
+    if (addToChapters) {
+      const failed = gameStore.addChaptersFromText(pgn, section ?? contextSection());
+      if (failed) {
+        error = failed;
+        return;
+      }
+    } else if ((window as any).updateRawPgn) {
       (window as any).updateRawPgn(pgn);
     }
     onClose();
   }
+
+  function loadGame(game: GameRow) {
+    // As an added chapter the game is named after its players
+    const pgn = addToChapters && !tagText(game.pgn, 'ChapterName')
+      ? setPgnTag(game.pgn, 'ChapterName', game.title)
+      : game.pgn;
+    loadIntoEditor(pgn);
+  }
+
+  // ---------------------------------------------------------------- studies
+
+  const authHeaders = (): Record<string, string> =>
+    token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {};
+
+  /** A study id from a link (lichess.org/study/<id>[/<chapter>]) or a bare 8-character id */
+  function studyIdFrom(text: string): { id: string; chapter?: string } | null {
+    const link = text.match(/lichess\.org\/study\/([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?/);
+    if (link) return { id: link[1], chapter: link[2] };
+    return null;
+  }
+
+  async function fetchStudies() {
+    const query = studyQuery.trim();
+    if (!query || loading) return;
+    loading = true;
+    error = '';
+    studies = [];
+    study = null;
+    chapters = [];
+
+    try {
+      const link = studyIdFrom(query);
+      if (link) {
+        await openStudy(link.id, '', link.chapter);
+      } else {
+        // Not a link: list that user's studies
+        const res = await fetch(`https://lichess.org/api/study/by/${encodeURIComponent(query)}`, {
+          headers: { Accept: 'application/x-ndjson', ...authHeaders() },
+        });
+        if (!res.ok) throw httpError(res, 'Lichess user');
+        const text = await res.text();
+        studies = text
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => {
+            const data = JSON.parse(line);
+            return {
+              id: data.id,
+              name: data.name,
+              updated: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString() : '',
+            };
+          });
+        if (studies.length === 0) {
+          error = token.trim()
+            ? 'No studies found for that user.'
+            : 'No public studies found for that user. Private studies need a Lichess token (below).';
+        }
+      }
+    } catch (err: any) {
+      error = err.message || 'An error occurred';
+    } finally {
+      loading = false;
+      saveState();
+    }
+  }
+
+  async function openStudy(id: string, name = '', chapter?: string) {
+    const path = chapter ? `${id}/${chapter}` : id;
+    const res = await fetch(`https://lichess.org/api/study/${path}.pgn?clocks=false`, {
+      headers: authHeaders(),
+    });
+    if (res.status === 403 || res.status === 404) {
+      throw new Error(
+        token.trim()
+          ? 'Study not found, or this token cannot read it.'
+          : 'Study not found. If it is private, add a Lichess token (below).',
+      );
+    }
+    if (!res.ok) throw httpError(res, 'Study');
+
+    const items = parseMultiPgn(await res.text());
+    if (items.length === 0) throw new Error('That study has no chapters to import.');
+
+    study = { id, name: name || items[0].section || 'Study' };
+    chapters = items.map((item, i) => ({
+      title: item.title || `Chapter ${i + 1}`,
+      pgn: item.pgn,
+      fen: item.fen,
+      lastMove: item.lastMove,
+      selected: true,
+    }));
+  }
+
+  async function pickStudy(entry: { id: string; name: string }) {
+    if (loading) return;
+    loading = true;
+    error = '';
+    try {
+      await openStudy(entry.id, entry.name);
+    } catch (err: any) {
+      error = err.message || 'An error occurred';
+    } finally {
+      loading = false;
+    }
+  }
+
+  function importChapters() {
+    if (selectedChapters.length === 0) return;
+    loadIntoEditor(selectedChapters.map((c) => c.pgn.trim()).join('\n\n'));
+  }
+
+  function setAllChapters(selected: boolean) {
+    chapters = chapters.map((c) => ({ ...c, selected }));
+  }
+
+  // ---------------------------------------------------------------- token
+
+  async function checkToken() {
+    tokenUser = '';
+    error = '';
+    saveState();
+    if (!token.trim()) return;
+    try {
+      const res = await fetch('https://lichess.org/api/account', { headers: authHeaders() });
+      if (!res.ok) throw httpError(res, 'Token');
+      tokenUser = (await res.json()).username ?? '';
+    } catch (err: any) {
+      error = err.message || 'Could not check the token.';
+    }
+  }
+
+  function openTokenPage() {
+    // The add-on opens it in the system browser, where the user is signed in to Lichess
+    if (typeof pycmd !== 'undefined') pycmd(`chessRs:openExternal:${TOKEN_URL}`);
+    else window.open(TOKEN_URL, '_blank');
+  }
 </script>
+
+{#snippet tokenPanel(prompt: string)}
+  <button class="link-btn" onclick={() => (showTokenHelp = !showTokenHelp)}>
+    {showTokenHelp ? 'Hide token' : token.trim() ? 'Lichess token (set)' : prompt}
+  </button>
+
+  {#if showTokenHelp}
+    <div class="token-help">
+      <p>
+        Public studies and puzzles by theme need no token. Your <b>private studies</b> and your
+        <b>puzzle history</b> need a personal Lichess token:
+      </p>
+      <ol>
+        <li>
+          <button class="link-btn inline" onclick={openTokenPage}>Open the Lichess token page</button>
+          (sign in if asked). Check that these two boxes are ticked, and tick them if not:
+          <b>Read private studies and broadcasts</b> (under Studies) and
+          <b>Read puzzle activity</b> (under Puzzles). Nothing else is needed.
+        </li>
+        <li>Press <b>Create</b> at the bottom of that page.</li>
+        <li>Copy the token Lichess shows (it starts with <code>lip_</code>; it is shown once).</li>
+        <li>Paste it below.</li>
+      </ol>
+      <p class="hint">
+        If the page did not open, go to lichess.org &gt; your profile menu &gt; Preferences &gt; API
+        access tokens. The token is stored on this computer only, and you can delete it on that
+        same Lichess page at any time.
+      </p>
+      <div class="controls">
+        <input
+          type="password"
+          bind:value={token}
+          placeholder="lip_..."
+          onkeydown={(e) => e.key === 'Enter' && checkToken()}
+        />
+        <button onclick={checkToken}>Save</button>
+      </div>
+      {#if tokenUser}
+        <p class="ok">Token works: signed in as {tokenUser}.</p>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
 
 <div class="modal-backdrop" onclick={onClose} role="presentation">
   <!-- svelte-ignore a11y_click_events_have_key_events (only stops clicks reaching the backdrop) -->
   <div
     class="modal-content"
     onclick={(e) => e.stopPropagation()}
+    onkeydown={(e) => e.stopPropagation()}
     role="dialog"
     aria-modal="true"
-    aria-label="Import Game"
+    aria-label="Import"
     tabindex="-1"
   >
     <div class="header">
-      <h3>Import Game</h3>
-      <button class="close-btn" onclick={onClose}><IconClose /></button>
+      <div class="tabs" role="tablist">
+        <button
+          role="tab"
+          aria-selected={tab === 'games'}
+          class:active={tab === 'games'}
+          onclick={() => ((tab = 'games'), (error = ''))}>Games</button
+        >
+        <button
+          role="tab"
+          aria-selected={tab === 'studies'}
+          class:active={tab === 'studies'}
+          onclick={() => ((tab = 'studies'), (error = ''))}>Studies</button
+        >
+        <button
+          role="tab"
+          aria-selected={tab === 'puzzles'}
+          class:active={tab === 'puzzles'}
+          onclick={() => ((tab = 'puzzles'), (error = ''))}>Puzzles</button
+        >
+      </div>
+      <button class="close-btn" onclick={onClose} aria-label="Close"><IconClose /></button>
     </div>
 
-    <div class="controls">
-      <select bind:value={platform}>
-        <option value="lichess">Lichess</option>
-        <option value="chesscom">Chess.com</option>
-      </select>
-      <input
-        type="text"
-        bind:value={username}
-        placeholder="Username"
-        onkeydown={(e) => e.key === 'Enter' && fetchGames()}
-      />
-      <button onclick={fetchGames} disabled={loading}>
-        {loading ? 'Loading...' : 'Fetch'}
+    {#if tab === 'games'}
+      <div class="controls">
+        <select bind:value={platform}>
+          <option value="lichess">Lichess</option>
+          <option value="chesscom">Chess.com</option>
+        </select>
+        <input
+          type="text"
+          bind:value={username}
+          placeholder="Username"
+          onkeydown={(e) => e.key === 'Enter' && fetchGames()}
+        />
+        <button onclick={fetchGames} disabled={loading}>
+          {loading ? 'Loading...' : 'Fetch'}
+        </button>
+      </div>
+
+      <button class="link-btn" onclick={() => (showFilters = !showFilters)}>
+        {showFilters ? 'Hide filters' : 'Filters'}{filtersActive ? ' (active)' : ''}
       </button>
-    </div>
+
+      {#if showFilters}
+        <div class="filters">
+          <label
+            >Games
+            <select bind:value={filters.max}>
+              {#each [15, 30, 50, 100] as n}
+                <option value={n}>{n}</option>
+              {/each}
+            </select>
+          </label>
+          <label
+            >Speed
+            <select bind:value={filters.speed}>
+              <option value="any">Any</option>
+              <option value="bullet">Bullet</option>
+              <option value="blitz">Blitz</option>
+              <option value="rapid">Rapid</option>
+              {#if platform === 'lichess'}
+                <option value="classical">Classical</option>
+              {/if}
+              <option value="correspondence">{platform === 'lichess' ? 'Correspondence' : 'Daily'}</option>
+            </select>
+          </label>
+          <label
+            >Played as
+            <select bind:value={filters.color}>
+              <option value="any">Either</option>
+              <option value="white">White</option>
+              <option value="black">Black</option>
+            </select>
+          </label>
+          <label
+            >Opponent
+            <input type="text" bind:value={filters.opponent} placeholder="Any" />
+          </label>
+          <label
+            >From
+            <input type="date" bind:value={filters.from} />
+          </label>
+          <label
+            >To
+            <input type="date" bind:value={filters.to} />
+          </label>
+          <label class="check">
+            <input type="checkbox" bind:checked={filters.ratedOnly} /> Rated only
+          </label>
+          <button class="link-btn" onclick={() => (filters = { ...DEFAULT_FILTERS })}>Reset</button>
+        </div>
+      {/if}
+    {:else if tab === 'studies'}
+      <div class="controls">
+        <input
+          type="text"
+          bind:value={studyQuery}
+          placeholder="Lichess study link, or a username to list their studies"
+          onkeydown={(e) => e.key === 'Enter' && fetchStudies()}
+        />
+        <button onclick={fetchStudies} disabled={loading}>
+          {loading ? 'Loading...' : 'Fetch'}
+        </button>
+      </div>
+
+      {@render tokenPanel('Private studies: add a Lichess token')}
+    {/if}
+
+    {#if tab === 'puzzles'}
+      <PuzzleImportTab
+        {token}
+        saved={puzzleState}
+        onLoad={loadIntoEditor}
+        onSave={(state) => {
+          puzzleState = state;
+          saveState();
+        }}
+      />
+      {@render tokenPanel('Puzzle history: add a Lichess token')}
+    {/if}
+
+    <label class="check" title={editingNote ? 'You are editing an existing note, so imports are added to its chapters' : ''}>
+      <input type="checkbox" bind:checked={addToChapters} disabled={editingNote} />
+      Add to the current chapters (instead of replacing them)
+    </label>
 
     {#if error}
       <div class="error">{error}</div>
     {/if}
 
-    <div class="game-list">
-      {#each games as game}
-        <button class="game-item" onclick={() => loadGame(game.pgn)}>
-          <GameThumbnail fen={game.fen} lastMove={game.lastMove} />
-          <div class="game-details">
-            <span class="game-title">{game.title}</span>
-            <span class="game-date">{game.date}</span>
-            <span class="game-meta">
-              <span class="result-{game.result.toLowerCase()}">{game.result}</span> • {game.opening}
-            </span>
-          </div>
+    {#if tab === 'puzzles'}
+      <!-- The Puzzles tab shows its own list -->
+    {:else if tab === 'games'}
+      <div class="game-list">
+        {#each games as game (game.id)}
+          <button class="game-item" onclick={() => loadGame(game)}>
+            <GameThumbnail fen={game.fen} lastMove={game.lastMove} />
+            <div class="game-details">
+              <span class="game-title">{game.title}</span>
+              <span class="game-date">{game.date}</span>
+              <span class="game-meta">
+                <span class="result-{game.result.toLowerCase()}">{game.result}</span> • {game.opening}
+              </span>
+            </div>
+          </button>
+        {/each}
+        {#if !loading && games.length === 0 && !error}
+          <div class="empty">No games to display.</div>
+        {/if}
+      </div>
+    {:else if study}
+      <div class="study-bar">
+        <span class="game-title" title={study.name}>{study.name}</span>
+        <span class="count">{selectedChapters.length} of {chapters.length}</span>
+        <button class="link-btn" onclick={() => setAllChapters(true)}>All</button>
+        <button class="link-btn" onclick={() => setAllChapters(false)}>None</button>
+        {#if studies.length > 0}
+          <button class="link-btn" onclick={() => ((study = null), (chapters = []))}>Back</button>
+        {/if}
+      </div>
+      <div class="game-list">
+        {#each chapters as chapter, i (i)}
+          <label class="game-item" class:unselected={!chapter.selected}>
+            <input type="checkbox" bind:checked={chapter.selected} />
+            <GameThumbnail fen={chapter.fen} lastMove={chapter.lastMove} />
+            <div class="game-details">
+              <span class="game-title">{chapter.title}</span>
+            </div>
+          </label>
+        {/each}
+      </div>
+      <div class="controls end">
+        <button onclick={importChapters} disabled={selectedChapters.length === 0}>
+          Import {selectedChapters.length} chapter{selectedChapters.length === 1 ? '' : 's'}
         </button>
-      {/each}
-      {#if !loading && games.length === 0 && !error}
-        <div class="empty">No games to display.</div>
-      {/if}
-    </div>
+      </div>
+    {:else}
+      <div class="game-list">
+        {#each studies as entry (entry.id)}
+          <button class="game-item" onclick={() => pickStudy(entry)}>
+            <div class="game-details">
+              <span class="game-title">{entry.name}</span>
+              {#if entry.updated}
+                <span class="game-date">Updated {entry.updated}</span>
+              {/if}
+            </div>
+          </button>
+        {/each}
+        {#if !loading && studies.length === 0 && !error}
+          <div class="empty">Paste a study link, or enter a username to list their studies.</div>
+        {/if}
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -226,23 +708,21 @@
     border: var(--border-thin);
     border-radius: var(--border-radius-global);
     padding: 1rem;
-    width: auto;
+    width: 560px;
     max-width: 90vw;
     max-height: 90vh;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 0.75rem;
     box-shadow: var(--shadow-strong);
+    outline: none;
   }
 
   .header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-
-    h3 {
-      margin: 0;
-    }
 
     .close-btn {
       background: transparent;
@@ -253,22 +733,54 @@
     }
   }
 
+  .tabs {
+    display: flex;
+    gap: 0.25rem;
+
+    button {
+      all: unset;
+      padding: 0.35rem 0.9rem;
+      border-radius: var(--border-radius-global);
+      border: var(--border-thin);
+      cursor: pointer;
+      font-weight: 600;
+      opacity: 0.7;
+
+      &.active {
+        opacity: 1;
+        background: var(--surface-secondary);
+      }
+
+      &:focus-visible {
+        outline: 1px solid blue;
+      }
+    }
+  }
+
+  input[type='text'],
+  input[type='password'],
+  input[type='date'],
+  select {
+    all: unset;
+    box-sizing: border-box;
+    background: var(--surface-secondary);
+    color: var(--text-primary);
+    border: var(--border-thin);
+    padding: 0.5rem;
+    border-radius: var(--border-radius-global);
+    min-width: 0;
+  }
+
+  select {
+    cursor: pointer;
+  }
+
   .controls {
     display: flex;
     gap: 0.5rem;
 
-    input,
-    select {
-      all: unset;
-      background: var(--surface-secondary);
-      color: var(--text-primary);
-      border: var(--border-thin);
-      padding: 0.5rem;
-      border-radius: var(--border-radius-global);
-    }
-
-    select {
-      cursor: pointer;
+    &.end {
+      justify-content: flex-end;
     }
 
     input {
@@ -283,6 +795,7 @@
       padding: 0.5rem 1rem;
       border-radius: var(--border-radius-global);
       cursor: pointer;
+      white-space: nowrap;
 
       &:hover:not(:disabled) {
         background: var(--surface-interactive-hover);
@@ -290,20 +803,125 @@
       }
       &:disabled {
         opacity: 0.5;
+        cursor: not-allowed;
       }
     }
+  }
+
+  .link-btn {
+    all: unset;
+    align-self: flex-start;
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-decoration: underline dotted;
+
+    &:hover {
+      color: var(--text-primary);
+    }
+
+    &.inline {
+      color: var(--text-primary);
+      font-size: inherit;
+    }
+  }
+
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    align-items: end;
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    input,
+    select {
+      font-size: 0.85rem;
+      padding: 0.35rem 0.5rem;
+    }
+  }
+
+  .check {
+    display: flex;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.85rem;
+    color: var(--text-primary);
+  }
+
+  .token-help {
+    font-size: 0.85rem;
+    border: var(--border-thin);
+    border-radius: var(--border-radius-global);
+    padding: 0.6rem 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+
+    p,
+    ol {
+      margin: 0;
+    }
+
+    ol {
+      padding-left: 1.2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .hint {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
+    .ok {
+      color: var(--status-pass);
+    }
+  }
+
+  .study-bar {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+
+    .game-title {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .count {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .link-btn {
+      align-self: auto;
+    }
+  }
+
+  .game-title {
+    font-weight: bold;
   }
 
   .game-list {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+    min-height: 0;
     max-height: 700px;
     overflow-y: auto;
-
-    .game-title {
-      font-weight: bold;
-    }
 
     .game-date {
       font-style: italic;
@@ -313,6 +931,7 @@
       display: flex;
       flex-direction: column;
       gap: 0.25rem;
+      min-width: 0;
     }
 
     .result-won {
@@ -329,6 +948,8 @@
     }
 
     .game-item {
+      all: unset;
+      box-sizing: border-box;
       background: var(--surface-secondary);
       color: var(--text-primary);
       border: var(--border-thin);
@@ -336,7 +957,6 @@
       border-radius: var(--border-radius-global);
       cursor: pointer;
 
-      /* New layout styles for the thumbnail */
       display: flex;
       align-items: center;
       gap: 1rem;
@@ -346,16 +966,22 @@
         color: var(--surface-primary);
         background: var(--surface-interactive-hover);
       }
+
+      &.unselected {
+        opacity: 0.55;
+      }
     }
 
-    .empty,
-    .error {
+    .empty {
       text-align: center;
       padding: 1rem;
+      color: var(--text-muted);
     }
+  }
 
-    .error {
-      color: var(--status-fail);
-    }
+  .error {
+    text-align: center;
+    padding: 0.5rem;
+    color: var(--status-fail);
   }
 </style>
