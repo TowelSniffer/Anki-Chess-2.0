@@ -4,8 +4,10 @@
   import IconBishop from '~icons/material-symbols/chess-bishop-2'; // the other one looks like the pawn
   import IconKnight from '~icons/material-symbols/chess-knight';
   import IconPawn from '~icons/material-symbols/chess-pawn';
+  import IconClock from '~icons/material-symbols/timer-outline';
 
   import type { GameStore } from '$stores/gameStore.svelte';
+  import type { TimerStore } from '$stores/timerStore.svelte';
   import type { MaterialRole } from '$features/chessJs/material';
   import { getContext } from 'svelte';
   import { materialDiff } from '$features/chessJs/material';
@@ -15,6 +17,8 @@
   let { position }: { position: 'top' | 'bottom' } = $props();
 
   const gameStore = getContext<GameStore>('GAME_STORE');
+  const timerStore = getContext<TimerStore>('TIMER_STORE');
+
 
   const ICONS = { q: IconQueen, r: IconRook, b: IconBishop, n: IconKnight, p: IconPawn };
 
@@ -23,6 +27,17 @@
     if (position === 'bottom') return bottom;
     return bottom === 'w' ? 'b' : 'w';
   });
+
+  // Timed puzzles: the clock sits in the bar of the side the user plays
+  const showClock = $derived(timerStore.visible && color === gameStore.playerColor[0]);
+  const remaining = $derived(Math.max(0, timerStore.remainingTime));
+
+  /** 1:05 above ten seconds; 9.4 below, so the last seconds are easy to follow */
+  function formatClock(ms: number): string {
+    if (ms < 10_000) return (Math.floor(ms / 100) / 10).toFixed(1);
+    const total = Math.ceil(ms / 1000);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  }
 
   const player = $derived(
     playerInfo(gameStore.rootGame?.tags as Record<string, unknown> | undefined, color),
@@ -72,6 +87,18 @@
       <span class="score">+{material.score}</span>
     {/if}
   </span>
+
+  {#if showClock}
+    <span
+      class="clock"
+      class:low={remaining < 10_000}
+      class:out={timerStore.isOutOfTime}
+      title="Time left for this puzzle"
+    >
+      <IconClock />
+      <span class="clock-time">{formatClock(remaining)}</span>
+    </span>
+  {/if}
 </div>
 
 <style lang="scss">
@@ -152,6 +179,34 @@
 
     .score {
       margin-left: 0.15em;
+    }
+  }
+
+  .clock {
+    display: flex;
+    align-items: center;
+    gap: 0.25em;
+    flex-shrink: 0;
+    margin-right: -0.3em;
+    padding: 0.15em 0.45em;
+    border-radius: var(--border-radius-global);
+    background: var(--surface-primary);
+    color: var(--text-primary);
+    font-weight: 600;
+    /* digits keep their width, so the clock doesn't shuffle as it counts down */
+    font-variant-numeric: tabular-nums;
+
+    :global(svg) {
+      font-size: 1.15em;
+    }
+
+    &.low {
+      color: var(--status-fail);
+    }
+
+    &.out {
+      background: var(--status-fail);
+      color: var(--surface-primary);
     }
   }
 </style>
