@@ -10,6 +10,16 @@ interface ParsedObject {
 export const isFen = (str: string | undefined | null) =>
   /^\s*([rnbqkbnrPNBRQK0-8]+\/){7}[rnbqkbnrPNBRQK0-8]+\s+[bw]/i.test(str || '');
 
+/*
+ * Some sources (ChessBase, Lichess copies...) write castling with zeros (0-0, 0-0-0),
+ * which the PGN parser rejects. Only tokens standing as a move are converted, so
+ * results like 1-0 / 0-1 are left untouched. (No lookbehind: unsupported on older iOS.)
+ */
+export const normalizeCastling = (pgn: string) =>
+  pgn.replace(/(^|[\s.(])0-0(-0)?(?=$|[\s)+#!?])/gm, (_, prefix, long) =>
+    `${prefix}O-O${long ? '-O' : ''}`,
+  );
+
 export function getPgnTagValue(pgn: string, tagName: string): string | boolean | null {
     // Escapes special regex characters and looks for [_TagName "Value"]
     const escapedTag = tagName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
@@ -52,6 +62,8 @@ export function parsePGN(rawPgn: string): ParsedObject {
     const fen = ok ? pgnCheck : DEFAULT_POSITION;
     const setup = pgnCheck ? `\n[SetUp "1"]` : '';
     pgnCheck = `[Date "${formattedDate}"]\n[FEN "${fen}"]${setup}\n\n*`;
+  } else {
+    pgnCheck = normalizeCastling(pgnCheck);
   }
 
   // Attempt parsing and log error

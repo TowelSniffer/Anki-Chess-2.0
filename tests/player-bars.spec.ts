@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { materialDiff } from '$features/chessJs/material';
 import { playerInfo } from '$features/pgn/players';
-import { mirrorPGN, parsePGN } from '$features/pgn/pgnParsing';
+import { parsePGN } from '$features/pgn/pgnParsing';
+import { mirrorPGN } from '$features/pgn/mirror';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 
