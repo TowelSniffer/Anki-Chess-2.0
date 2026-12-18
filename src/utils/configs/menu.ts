@@ -295,6 +295,17 @@ export function getConfigMenuData(): MenuItem[] {
         },
         {
           type: 'number',
+          label: 'Max Board Size (px)',
+          tooltip:
+            'Largest the board may grow on a big window. On smaller windows (laptops, phones) the board simply fills the window, so one value works across devices.',
+          min: 300,
+          max: 3000,
+          step: 50,
+          value: userConfig.opts.maxBoardSize,
+          onChange: (val: number) => (userConfig.opts.maxBoardSize = val),
+        },
+        {
+          type: 'number',
           label: 'Animation time (ms)',
           tooltip: 'Set time for piece movement animations',
           min: 100,

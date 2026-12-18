@@ -96,6 +96,13 @@
     };
   });
 
+  // Max Board Size setting: read by the board size formulas in _globals.scss
+  $effect(() => {
+    const size = Math.max(300, Number(userConfig.opts.maxBoardSize) || 1000);
+    document.documentElement.style.setProperty('--board-max-size', `${size}px`);
+    return () => document.documentElement.style.removeProperty('--board-max-size');
+  });
+
   $effect(() => {
     // Automatically apply or remove the class on the body tag
     if (userConfig.opts.lightMode) {

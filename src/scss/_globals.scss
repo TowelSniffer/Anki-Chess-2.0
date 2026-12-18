@@ -26,7 +26,9 @@ $palette-white-adv: #51cf66;
 $palette-black-adv: #ff6b6b;
 
 /* sizing */
-$board-max-width: 800px;
+/* Upper limit for the board on large windows: the Max Board Size setting (set on :root in
+   App.svelte), with a fallback for pages that don't set it */
+$board-max-width: var(--board-max-size, 800px);
 $board-max-width-portrait: 600px;
 $board-border-width: 8px;
 $board-border: $board-border-width solid grey;
@@ -250,7 +252,9 @@ $border-radius-global: 4px;
  */
 
 /* App.svelte */
-$app-max-width: min(100vw, 1300px);
+/* Board plus room for a full-width move list (500px, see #commentBox max-width), so the layout
+   grows with the Max Board Size setting instead of squeezing the move list */
+$app-max-width: min(100vw, calc(var(--board-size) + 520px));
 $app-comment-box-width: calc($app-max-width - var(--board-size) - calc($app-max-width * 0.01));
 
 /* App.svelte editor layout (card creation window, landscape) */

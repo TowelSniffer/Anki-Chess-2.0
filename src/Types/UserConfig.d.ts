@@ -28,6 +28,8 @@ export interface UserConfigOpts {
   pieceTheme: string;
   boardTheme: string;
   addonEngineIndex: number;
+  /** Largest the board may grow, in px. Smaller windows are unaffected: the board fills them. */
+  maxBoardSize: number;
   /** Engine for Analyse PGN / Build Adaptive Tree: -2 same as active, -1 built-in, >=0 addon engine */
   batchEngineIndex: number;
   /** Seconds per move for Analyse PGN (and the tree builder's default) */

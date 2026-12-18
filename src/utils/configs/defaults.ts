@@ -30,6 +30,7 @@ if (import.meta.env.DEV) (window as any).USER_CONFIG = {
   "pieceTheme": "merida",
   "boardTheme": "wood",
   "addonEngineIndex": -1,
+  "maxBoardSize": 1000,
   "batchEngineIndex": -2,
   "batchMoveTime": 0.4,
   "addonEngineAiIndex": -1,
