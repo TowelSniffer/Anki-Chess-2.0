@@ -58,6 +58,9 @@
   // Puzzle state
   const puzzleInProgress = $derived(!gameStore.isPuzzleComplete);
   const puzzleCompleteAndScored = $derived(gameStore.isPuzzleComplete && !!gameStore.puzzleScore);
+  // The timer bar on the border runs while the puzzle is being solved. Once it is scored the
+  // border shows the score colour instead of the bar frozen where the clock stopped.
+  const timerBarActive = $derived(timerStore.visible && !puzzleCompleteAndScored);
   const isRandomPuzzle = $derived(config.randomOrientation && isPuzzleMode);
 
   // AI mode and checkmate/draw
@@ -148,7 +151,7 @@
   let cachedEval: number = 50;
   const visualDivider: number = $derived.by(() => {
     const isEngineEval = isViewerMode && engineStore.engineAnalysis.has(gameStore.fen);
-    const isTimerMode = timerStore.visible;
+    const isTimerMode = timerBarActive;
     const isPgnEval = !engineStore.enabled && typeof diagEval === 'number';
 
     if (isTimerMode) {
@@ -212,7 +215,7 @@
     if (typeof visualDivider !== 'number') return;
 
     // Timer handles its own animation
-    if (timerStore.visible) return;
+    if (timerBarActive) return;
 
     const isInitialActivation = isViewerMode && analysisMode && !shouldHardSpring;
     dividerSpring.set(visualDivider, { hard: !!isInitialActivation });
@@ -225,7 +228,7 @@
   $effect(() => {
     // GUARD: Check if node exists AND is still physically in the document
     if (!evalFillNode || !evalFillNode.isConnected) return;
-    let scale = (timerStore.visible ? visualDivider : $dividerSpring) / 100;
+    let scale = (timerBarActive ? visualDivider : $dividerSpring) / 100;
 
     // Calculate percentage in JS, apply directly to the node
     evalFillNode.style.transform = `translate3d(0, ${-100 + scale * 100}%, 0)`;
@@ -300,12 +303,12 @@
     style:--theme-sprite="url('{currentSprite}')"
     class="board-wrapper"
     class:analysisMode
-    class:timerMode={timerStore.visible}
+    class:timerMode={timerBarActive}
     class:border-flash={borderFlash}
     onanimationend={() => (flashState = null)}
   >
     <!-- Eval bar for border -->
-    {#if timerStore.visible || analysisMode}
+    {#if timerBarActive || analysisMode}
       <div class="eval-bar top"></div>
       <div class="eval-track">
         <div class="eval-fill" bind:this={evalFillNode}></div>
