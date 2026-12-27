@@ -1,9 +1,9 @@
 <script lang="ts">
   import { getContext } from 'svelte';
   import GameThumbnail from './GameThumbnail.svelte';
+  import OpeningInput from './OpeningInput.svelte';
   import type { GameStore } from '$stores/gameStore.svelte';
   import { buildNoteFields, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
-  import lichessOpenings from '$assets/lichess_openings.json';
   import {
     PUZZLE_THEMES,
     PUZZLE_DIFFICULTIES,
@@ -82,15 +82,6 @@
   let loading = $state(false);
   let status = $state('');
   let error = $state('');
-
-  // Opening families ("Sicilian Defense"), as suggestions; any Lichess opening name can be typed
-  const openingFamilies = [
-    ...new Set(
-      Object.values(lichessOpenings as Record<string, { name?: string } | undefined>)
-        .map((o) => o?.name?.split(':')[0].trim())
-        .filter((name): name is string => !!name),
-    ),
-  ].sort();
 
   // --- Where "Create cards" puts the notes ---
   const w = window as any;
@@ -315,19 +306,7 @@
       {/each}
     </select>
   {:else if source === 'opening'}
-    <input
-      class="grow"
-      type="text"
-      list="puzzle-openings"
-      bind:value={opening}
-      placeholder="e.g. Sicilian Defense"
-      onkeydown={(e) => e.key === 'Enter' && fetchPuzzles()}
-    />
-    <datalist id="puzzle-openings">
-      {#each openingFamilies as name}
-        <option value={name}></option>
-      {/each}
-    </datalist>
+    <OpeningInput bind:value={opening} onEnter={fetchPuzzles} />
   {:else if source === 'ids'}
     <input
       class="grow"
