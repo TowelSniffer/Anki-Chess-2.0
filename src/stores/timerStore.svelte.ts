@@ -20,6 +20,9 @@ export class TimerStore {
   #getConfig: () => UserConfigOpts;
   #getBoardMode: () => BoardModes;
   #isOutOfTime = $state<boolean>(false);
+  /** Called with the time left (ms) when a running clock is stopped for good: the puzzle
+   *  was finished or given up, or the time ran out (0) */
+  onFinish: ((remainingMs: number) => void) | null = null;
 
   constructor(
     getConfig: () => UserConfigOpts,
@@ -64,11 +67,16 @@ export class TimerStore {
   start(durationMs: number = this.#config.timer) {
     if (!this.#enabled) return;
 
+    // Restarting isn't a finish
+    const onFinish = this.onFinish;
+    this.onFinish = null;
     this.stop();
+    this.onFinish = onFinish;
 
     // Reset totalTime to the initial duration requested
     this.totalTime = durationMs;
     this.remainingTime = durationMs;
+    this.#internalRemaining = durationMs;
 
     this.visible = true;
     this.isRunning = true;
@@ -77,7 +85,12 @@ export class TimerStore {
   }
 
   stop() {
-    if (!this.isRunning || !this.#enabled) return;
+    // A clock that was shown (running or paused between moves) records where it stopped
+    if (this.visible && this.#enabled) this.onFinish?.(Math.max(0, this.#internalRemaining));
+    if (!this.isRunning || !this.#enabled) {
+      this.visible = false;
+      return;
+    }
     this.isRunning = false;
     this.visible = false;
     if (this.animationFrameId) {
@@ -162,7 +175,11 @@ export class TimerStore {
   }
 
   reset() {
+    // Not a finish: the clock is being cleared away (new card, back side, restart)
+    const onFinish = this.onFinish;
+    this.onFinish = null;
     this.stop();
+    this.onFinish = onFinish;
     if (this.#isOutOfTime) this.#isOutOfTime = false;
     if (this.visible) this.visible = false;
     this.remainingTime = this.#config.timer;
@@ -201,6 +218,7 @@ export class TimerStore {
   }
 
   #handleOutOfTime() {
+    this.#internalRemaining = 0;
     this.stop();
     if (this.#config.timerAdvance) showViewer();
     this.#isOutOfTime = true;

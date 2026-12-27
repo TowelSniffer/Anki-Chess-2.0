@@ -64,6 +64,11 @@ export class GameStore {
   // --- State variables ---
 
   playlistCache = $state.raw<PlaylistItem[]>([]);
+  /**
+   * Time left (ms) when the timed puzzle on this card ended: kept on the front once the clock
+   * stops, and carried to the back side. null when the puzzle isn't timed or hasn't ended.
+   */
+  finishedClock = $state<number | null>(null);
   /** Cloze numbers the note had when it was loaded: any missing at save are cards to delete */
   loadedCardOrds: number[] = [];
   /** Highest cloze number this note has used; new cards are numbered above it (see assignCardOrds) */
@@ -133,6 +138,13 @@ export class GameStore {
     this.pgnPath = $state(initialPath);
     this.#trackedPathKey = this.currentPathKey;
     this.puzzleScore = $state<PuzzleScored | null>(this.#storage.puzzleScore);
+
+    // A timed puzzle's clock, once stopped for good, is kept for the player bar and the back side
+    this.timerStore.onFinish = (remainingMs) => {
+      if (!/^(Puzzle|Study)$/.test(this.boardMode)) return;
+      this.finishedClock = remainingMs;
+      this.#storage.set('chess_clock', String(Math.round(remainingMs)));
+    };
 
     this.#setBoardMode(getBoardMode());
 
@@ -905,6 +917,8 @@ export class GameStore {
     // handle config states when setting BoardModes
     this.engineStore.stopAndClear();
     this.timerStore.reset();
+    // The back side shows where the front's clock stopped; a new puzzle starts without one
+    this.finishedClock = boardMode === 'Viewer' ? this.#storage.finishedClock : null;
 
     if (boardMode !== 'Viewer') {
       this.pgnPath = [];
@@ -1248,6 +1262,8 @@ export class GameStore {
   reset() {
     this.pgnPath = [];
     if (this.boardMode !== 'Viewer') {
+      this.finishedClock = null;
+      this.#storage.set('chess_clock', '');
       this.timerStore.reset();
       this.#resetGameState();
       this.#runPostLoadScripts();

@@ -15,7 +15,8 @@ export type GameStorageKey =
   | 'chess_mirrorState'
   | 'chess_pgnPath'
   | 'chess_aiPgn'
-  | 'chess_rootMoves';
+  | 'chess_rootMoves'
+  | 'chess_clock';
 
 export class GameStorage {
   #enabled: boolean;
@@ -58,6 +59,14 @@ export class GameStorage {
     return storedPath;
   }
 
+  /** Time left (ms) when a timed puzzle ended, for the back side; null if it wasn't timed */
+  get finishedClock(): number | null {
+    const value = this.get('chess_clock');
+    if (value == null || value === '') return null;
+    const ms = Number(value);
+    return Number.isFinite(ms) ? ms : null;
+  }
+
   get aiPgn(): string | undefined {
     return this.get('chess_aiPgn') ?? undefined;
   }
@@ -91,6 +100,7 @@ export class GameStorage {
       'chess_pgnPath',
       'chess_aiPgn',
       'chess_rootMoves',
+      'chess_clock',
     ].forEach((k) => this.#remove(k));
   }
 }

@@ -28,13 +28,18 @@
     return bottom === 'w' ? 'b' : 'w';
   });
 
-  // Timed puzzles: the clock sits in the bar of the side the user plays
-  const showClock = $derived(timerStore.visible && color === gameStore.playerColor[0]);
-  const remaining = $derived(Math.max(0, timerStore.remainingTime));
+  // Timed puzzles: the clock sits in the bar of the side the user plays. It counts down while
+  // the puzzle is played, then stays at the time that was left when it ended (0.00 if time ran
+  // out), on the front and on the back side.
+  const finished = $derived(gameStore.finishedClock);
+  const showClock = $derived(
+    (timerStore.visible || finished !== null) && color === gameStore.playerColor[0],
+  );
+  const remaining = $derived(Math.max(0, finished ?? timerStore.remainingTime));
 
-  /** 1:05 above ten seconds; 9.4 below, so the last seconds are easy to follow */
+  /** 1:05 above ten seconds; 9.43 below, so the last seconds are easy to follow */
   function formatClock(ms: number): string {
-    if (ms < 10_000) return (Math.floor(ms / 100) / 10).toFixed(1);
+    if (ms < 10_000) return (Math.floor(ms / 10) / 100).toFixed(2);
     const total = Math.ceil(ms / 1000);
     return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
   }
@@ -92,8 +97,9 @@
     <span
       class="clock"
       class:low={remaining < 10_000}
-      class:out={timerStore.isOutOfTime}
-      title="Time left for this puzzle"
+      class:out={remaining === 0}
+      class:stopped={finished !== null}
+      title={finished !== null ? 'Time left when the puzzle ended' : 'Time left for this puzzle'}
     >
       <IconClock />
       <span class="clock-time">{formatClock(remaining)}</span>
