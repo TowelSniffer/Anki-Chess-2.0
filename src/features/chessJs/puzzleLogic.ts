@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import type { Move, Square } from 'chess.js';
 import type { CustomPgnMove, PgnPath } from '$Types/ChessStructs';
 import type { GameStore } from '$stores/gameStore.svelte';
@@ -69,8 +70,11 @@ async function playEngineMove(store: GameStore): Promise<void> {
       uciMoves: `${uciMoves ? `${uciMoves} ` : ''}${aiUci}`,
     };
     store.engineStore.requestMove(aiPos, 100); // Brief eval for engine move
-    setTrackedTimeout(() => {
-      if (store.fen === fen) store.addMove(aiMove);
+    setTrackedTimeout(async () => {
+      if (store.fen !== fen) return;
+      store.addMove(aiMove);
+      await tick(); // the board shows the engine's move, and which replies are legal
+      if (store.fen === aiMove.after) store.cg?.playPremove(); // dropped when it isn't legal
     }, store.aiDelayTime || 300);
   } catch (e) {
     console.log('AI failed to move', e);

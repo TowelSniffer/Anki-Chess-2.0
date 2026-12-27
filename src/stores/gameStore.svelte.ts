@@ -1227,6 +1227,7 @@ export class GameStore {
   // --- Internal ---
 
   #resetGameState() {
+    this.cg?.cancelPremove(); // it was meant for the game being left
     this.errorCount = 0;
     this.cgSelected = undefined;
     this.cgDrag = undefined;
