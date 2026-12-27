@@ -47,6 +47,50 @@ function findMatchingPath(store: GameStore, playedMove: Move): PgnPath | null {
   return null;
 }
 
+/** The engine's move in AI mode: its reply to the user, or its opening move (see startAiGame) */
+async function playEngineMove(store: GameStore): Promise<void> {
+  const fen = store.fen;
+  const uciMoves = store.currentMove?.historyUci || '';
+  try {
+    const bestMoveUci = await store.engineStore.requestMove({
+      fen,
+      startFen: store.startFen,
+      uciMoves,
+    });
+    // Another card, or the game was restarted, while it was thinking
+    if (!bestMoveUci || store.boardMode !== 'AI' || store.fen !== fen) return;
+    const aiMove = getLegalMove(bestMoveUci, fen); // Validate SAN
+    if (!aiMove) return;
+
+    const aiUci = aiMove.from + aiMove.to + (aiMove.promotion || '');
+    const aiPos = {
+      fen: aiMove.after,
+      startFen: store.startFen,
+      uciMoves: `${uciMoves ? `${uciMoves} ` : ''}${aiUci}`,
+    };
+    store.engineStore.requestMove(aiPos, 100); // Brief eval for engine move
+    setTrackedTimeout(() => {
+      if (store.fen === fen) store.addMove(aiMove);
+    }, store.aiDelayTime || 300);
+  } catch (e) {
+    console.log('AI failed to move', e);
+  }
+}
+
+/** Starts the engine for an AI card. With Flip PGN on it has the side to move, and opens. */
+export async function startAiGame(store: GameStore): Promise<void> {
+  const game = store.rootGame;
+  await store.engineStore.aiInit({
+    fen: store.fen,
+    startFen: store.startFen,
+    uciMoves: store.currentMove?.historyUci || '',
+  });
+  const stillHere = store.boardMode === 'AI' && store.rootGame === game && store.engineStore.enabled;
+  if (stillHere && !store.isGameOver && store.turn === store.opponentColor[0]) {
+    await playEngineMove(store);
+  }
+}
+
 // --- Main Handler ---
 
 export async function handleUserMove(
@@ -85,34 +129,7 @@ export async function handleUserMove(
 
     if (store.isGameOver) return;
 
-    // Trigger AI Response
-    try {
-      const enginePos = {
-        fen: move.after,
-        startFen: store.startFen,
-        uciMoves: store.currentMove?.historyUci || '',
-      };
-      const bestMoveUci = await store.engineStore.requestMove(enginePos);
-      if (!bestMoveUci || store.boardMode !== 'AI') return;
-      // Play AI Move
-      const aiMove = getLegalMove(bestMoveUci, store.fen); // Validate SAN
-      if (aiMove) {
-        let uciMoves = store.currentMove?.historyUci || '';
-        const auUci = aiMove.from + aiMove.to + (aiMove.promotion || '');
-        uciMoves += `${uciMoves ? ' ' : ''}${auUci}`;
-        const aiPos = {
-          fen: aiMove.after,
-          startFen: store.startFen,
-          uciMoves: uciMoves,
-        };
-        store.engineStore.requestMove(aiPos, 100); // Brief eval for engine move
-        setTrackedTimeout(() => {
-          !!getLegalMove(bestMoveUci, store.fen) && store.addMove(aiMove);
-        }, store.aiDelayTime || 300);
-      }
-    } catch (e) {
-      console.log('AI failed to move', e);
-    }
+    await playEngineMove(store);
   } else {
     // logic: Existing Path vs New Move
     const existingPath = findMatchingPath(store, move);

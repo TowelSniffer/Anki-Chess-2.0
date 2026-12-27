@@ -32,7 +32,7 @@ export class GameStorage {
   }
 
   get flipPgnBool(): boolean {
-    // Ai mode will always be false so we need to track this.
+    // Study mode is always false, so the back side can't go by the setting alone.
     return this.get('chess_flipPgnBool') === 'true';
   }
 

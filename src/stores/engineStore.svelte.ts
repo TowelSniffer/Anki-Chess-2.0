@@ -417,6 +417,7 @@ export class EngineStore {
     this.#initWorker(pos);
   }
 
+  /** Resolves once the engine is ready */
   async aiInit(pos: EnginePosition) {
     if (!this.enabled) this.enabled = true;
     if (this.isThinking) {
@@ -424,7 +425,7 @@ export class EngineStore {
     }
     this.#currentPos = pos;
     await this.#delay(100);
-    this.#initWorker(pos);
+    await this.#initWorker(pos);
   }
 
   async adaptiveSearch(

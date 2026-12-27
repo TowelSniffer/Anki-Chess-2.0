@@ -456,7 +456,8 @@ export function getConfigMenuData(): MenuItem[] {
         {
           type: 'toggle',
           label: 'Flip PGN',
-          tooltip: 'Dictates where puzzle is solves from first or second move of the PGN',
+          tooltip: 
+            'The first move is played for you, and you play the other side. On engine cards (a FEN), the engine makes the first move.',
           checked: userConfig.opts.flipPgn,
           onToggle: () => setConfigBoolean('flipPgn'),
         },

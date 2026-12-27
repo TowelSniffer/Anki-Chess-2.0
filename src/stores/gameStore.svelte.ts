@@ -27,7 +27,7 @@ import { GameStorage } from './GameStorage';
 import { getCgConfig } from '$features/board/cgInstance';
 import { buildPgn, buildMovePgn, buildPositionPgn } from '$features/pgn/buildPgn';
 import { augmentPgnTree, addMoveToPgn } from '$features/pgn/augmentPgn';
-import { playAiMove } from '$features/chessJs/puzzleLogic';
+import { playAiMove, startAiGame } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { updateBoard } from '$features/board/boardAnimation';
 import { illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
@@ -943,9 +943,12 @@ export class GameStore {
       }
     }
 
-    if (/^(Puzzle|Study)$/.test(boardMode)) {
-      const shouldFlip = boardMode === 'Puzzle' && this.getUserConfig.flipPgn;
+    if (boardMode !== 'Viewer') {
+      // The side to move belongs to the opponent, who plays first: the puzzle, or the engine
+      const shouldFlip = boardMode !== 'Study' && this.getUserConfig.flipPgn;
       this.#storage.set('chess_flipPgnBool', `${shouldFlip}`);
+    }
+    if (/^(Puzzle|Study)$/.test(boardMode)) {
       if (this.getUserConfig.randomOrientation)
         this.#storage.set('chess_randOrientBool', `${!Math.round(Math.random())}`);
     }
@@ -1065,12 +1068,7 @@ export class GameStore {
         this.timerStore.resume();
       }, 200);
     } else if (this.boardMode === 'AI') {
-      const enginePos = {
-        fen: this.fen,
-        startFen: this.startFen,
-        uciMoves: this.currentMove?.historyUci || '',
-      };
-      this.engineStore.aiInit(enginePos);
+      startAiGame(this);
     }
     // Redraw to fix piece alignment bugs when changing UI elements
     // FIXME add playwright test here for changing to viewer
