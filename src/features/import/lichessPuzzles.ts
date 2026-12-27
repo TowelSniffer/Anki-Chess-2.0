@@ -158,6 +158,9 @@ export function themeName(key: string): string {
 export function openingAngle(name: string): string {
   return name
     .trim()
+    // Lichess's keys have no accents: "Grünfeld Defense" -> "Grunfeld_Defense"
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[:,.'’]/g, '')
     .replace(/\s+/g, '_');
 }
@@ -177,6 +180,23 @@ export function parsePuzzleIds(text: string): string[] {
 export const puzzleCardId = (puzzleId: string) => `lichess-puzzle-${puzzleId}`;
 
 const escapeTag = (value: string) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+/**
+ * The position the user solves from, with the opponent's last move, for the thumbnail. Theme,
+ * opening and id results only bring the game, so it is played up to the puzzle.
+ */
+export function puzzlePosition({ puzzle, game }: LichessPuzzle): { fen: string; lastMove: string[] } {
+  if (puzzle.fen) return { fen: puzzle.fen, lastMove: [] };
+  const sans = (game?.pgn ?? '').split(/\s+/).filter(Boolean);
+  try {
+    const chess = new Chess();
+    for (const san of sans.slice(0, (puzzle.initialPly ?? sans.length) + 1)) chess.move(san);
+    const last = chess.history({ verbose: true }).at(-1);
+    return { fen: chess.fen(), lastMove: last ? [last.from, last.to] : [] };
+  } catch {
+    return { fen: 'start', lastMove: [] };
+  }
+}
 
 /**
  * The PGN for a puzzle.

@@ -1,5 +1,5 @@
-import { getPgnTagValue } from '$features/pgn/pgnParsing';
-import { Chess } from 'chess.js';
+import { getPgnTagValue, parsePGN } from '$features/pgn/pgnParsing';
+import { Chess, type Move } from 'chess.js';
 import type { PgnPath } from '$Types/ChessStructs';
 
 export interface PlaylistItem {
@@ -208,6 +208,27 @@ export function derivePlaylistMeta(
   };
 }
 
+/**
+ * The position at the end of a PGN's main line, with its last move, for thumbnails. Read with
+ * the editor's parser: chess.js rejects a comment followed by a variation, which annotated
+ * studies are full of. Stops at the last move that can be played.
+ */
+export function finalPosition(pgn: string): { fen: string; lastMove: string[] } {
+  const { parsedPgn, error } = parsePGN(pgn);
+  if (error) return { fen: 'start', lastMove: [] };
+
+  let last: Move | undefined;
+  let chess = new Chess();
+  try {
+    const setup = getPgnTagValue(pgn, 'FEN');
+    if (setup) chess = new Chess(String(setup));
+    for (const move of parsedPgn.moves) last = chess.move(move.notation.notation);
+  } catch {
+    // An illegal move or starting position: keep what was reached
+  }
+  return { fen: chess.fen(), lastMove: last ? [last.from, last.to] : [] };
+}
+
 export function parseMultiPgn(rawText: string, defaultSection = 'Imported Games'): PlaylistItem[] {
   // Split on standard PGN game termination markers followed by newlines and any new PGN tag
   const finalGames = rawText
@@ -215,18 +236,8 @@ export function parseMultiPgn(rawText: string, defaultSection = 'Imported Games'
     .map(g => g.trim())
     .filter(Boolean);
 
-  const chess = new Chess();
-
   return finalGames.map((pgn) => {
-    let fen = 'start';
-    let lastMove: string[] = [];
-    try {
-      chess.loadPgn(pgn);
-      const history = chess.history({ verbose: true });
-      const last = history.at(-1);
-      fen = chess.fen();
-      lastMove = last ? [last.from, last.to] : [];
-    } catch { /* fallback to start position */ }
+    const { fen, lastMove } = finalPosition(pgn);
 
     // Guarantee a strictly unique ID for Svelte DOM tracking to prevent D&D reconciliation bugs
     const uniqueId = typeof crypto !== 'undefined' && crypto.randomUUID

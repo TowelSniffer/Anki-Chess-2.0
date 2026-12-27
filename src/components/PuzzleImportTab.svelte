@@ -14,6 +14,7 @@
     openingAngle,
     parsePuzzleIds,
     puzzleCardId,
+    puzzlePosition,
     themeName,
     type LichessPuzzle,
     type PuzzleDifficulty,
@@ -47,6 +48,7 @@
     rating?: number;
     themes: string[];
     fen: string;
+    lastMove: string[];
     /** Set once the puzzle's game is known (history entries arrive without it) */
     full?: LichessPuzzle;
     partial: LichessPuzzle['puzzle'];
@@ -142,7 +144,7 @@
       id: puzzle.id,
       rating: puzzle.rating,
       themes: puzzle.themes ?? [],
-      fen: puzzle.fen ?? 'start',
+      ...puzzlePosition(full ?? { puzzle }),
       full,
       partial: puzzle,
       win,
@@ -407,7 +409,7 @@
             rows = rows.map((r) => (r.id === row.id ? { ...r, selected: value } : r));
           }}
         />
-        <GameThumbnail fen={row.fen} lastMove={[]} />
+        <GameThumbnail fen={row.fen} lastMove={row.lastMove} />
         <div class="details">
           <span class="title">
             Puzzle {row.id}{row.rating ? ` · ${row.rating}` : ''}

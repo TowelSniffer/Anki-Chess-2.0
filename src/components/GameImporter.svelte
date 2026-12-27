@@ -3,10 +3,9 @@
   import GameThumbnail from './GameThumbnail.svelte';
   import PuzzleImportTab from './PuzzleImportTab.svelte';
   import IconClose from '~icons/material-symbols/close-sharp';
-  import { Chess } from 'chess.js';
   import type { GameStore } from '$stores/gameStore.svelte';
   import { getPgnTagValue } from '$features/pgn/pgnParsing';
-  import { parseMultiPgn, setPgnTag, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
+  import { finalPosition, parseMultiPgn, setPgnTag, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
   import lichessEcoDictionary from '$assets/lichess_ECO_Dictionary.json';
 
   /**
@@ -77,6 +76,10 @@
       ? JSON.parse(rawGames)
       : [];
   let games = $state<GameRow[]>(cachedGames);
+  /** Ids of listed games that already have cards in the collection */
+  let importedGames = $state<string[]>([]);
+  /** The already imported game that was clicked once; a second click loads it anyway */
+  let confirmGame = $state('');
 
   const filtersActive = $derived(
     filters.speed !== 'any' ||
@@ -95,7 +98,15 @@
   let studies = $state<{ id: string; name: string; updated: string }[]>([]);
   let study = $state<{ id: string; name: string } | null>(null);
   let chapters = $state<
-    { title: string; pgn: string; fen: string; lastMove: string[]; selected: boolean }[]
+    {
+      title: string;
+      pgn: string;
+      fen: string;
+      lastMove: string[];
+      selected: boolean;
+      /** Already has cards in the collection */
+      imported: boolean;
+    }[]
   >([]);
   const selectedChapters = $derived(chapters.filter((c) => c.selected));
 
@@ -126,22 +137,12 @@
     return value == null ? '' : String(value);
   }
 
-  function boardState(pgn: string, chess: Chess) {
-    try {
-      chess.loadPgn(pgn);
-      const last = chess.history({ verbose: true }).at(-1);
-      return { fen: chess.fen(), lastMove: last ? [last.from, last.to] : [] };
-    } catch {
-      return { fen: 'start', lastMove: [] }; // Fallback
-    }
-  }
-
-  function gameRow(id: string, title: string, pgn: string, chess: Chess): GameRow {
+  function gameRow(id: string, title: string, pgn: string): GameRow {
     return {
       id,
       title,
       pgn,
-      ...boardState(pgn, chess),
+      ...finalPosition(pgn),
       result: getGameResult(pgn, username),
       opening: getOpeningName(pgn),
       date: getFormattedDate(pgn),
@@ -160,7 +161,7 @@
 
   // ---------------------------------------------------------------- games
 
-  async function fetchLichessGames(chess: Chess): Promise<GameRow[]> {
+  async function fetchLichessGames(): Promise<GameRow[]> {
     const params = new URLSearchParams({ max: String(filters.max), pgnInJson: 'true' });
     if (filters.speed !== 'any') params.set('perfType', filters.speed);
     if (filters.color !== 'any') params.set('color', filters.color);
@@ -171,8 +172,15 @@
 
     const res = await fetch(
       `https://lichess.org/api/games/user/${encodeURIComponent(username.trim())}?${params}`,
-      { headers: { Accept: 'application/x-ndjson' } },
+      { headers: { Accept: 'application/x-ndjson', ...authHeaders() } },
     );
+    if (res.status === 404 && !token.trim()) {
+      // Lichess can also answer "not found" to downloads without a token: check the user exists
+      const user = await fetch(`https://lichess.org/api/user/${encodeURIComponent(username.trim())}`);
+      if (user.ok) {
+        throw new Error('Lichess refused to send games without a token. Add one (below) and try again.');
+      }
+    }
     if (!res.ok) throw httpError(res, 'Lichess user');
     const text = await res.text();
     return text
@@ -182,11 +190,11 @@
       .map((line) => {
         const data = JSON.parse(line);
         const title = `${data.players.white.user?.name || 'Anonymous'} vs ${data.players.black.user?.name || 'Anonymous'}`;
-        return gameRow(data.id, title, data.pgn, chess);
+        return gameRow(data.id, title, data.pgn);
       });
   }
 
-  async function fetchChesscomGames(chess: Chess): Promise<GameRow[]> {
+  async function fetchChesscomGames(): Promise<GameRow[]> {
     const user = username.trim().toLowerCase();
     const res = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
     if (!res.ok) throw httpError(res, 'Chess.com user');
@@ -229,18 +237,41 @@
 
     return collected
       .slice(0, filters.max)
-      .map((g) => gameRow(g.url, `${g.white.username} vs ${g.black.username}`, g.pgn, chess));
+      .map((g) => gameRow(g.url, `${g.white.username} vs ${g.black.username}`, g.pgn));
   }
+
+  /**
+   * Asks the add-on which games or chapters already have cards. They are found by their link,
+   * which the sites put in the PGN, so anything imported before this check existed counts too.
+   * links: id -> the end of the link; onFound gets the ids that have cards
+   */
+  function findImported(links: Record<string, string>, onFound: (ids: string[]) => void) {
+    if (typeof pycmd === 'undefined' || Object.keys(links).length === 0) return;
+    (window as any).pycmd(`chessRs:findImported:${JSON.stringify(links)}`, (ids: unknown) => {
+      if (Array.isArray(ids)) onFound(ids); // an older add-on doesn't answer
+    });
+  }
+
+  function markImportedGames() {
+    // Only the end of a Lichess link: it has been both lichess.org/<id> and lichess.org/game/<id>
+    const links = Object.fromEntries(
+      games.map((g) => [g.id, g.id.startsWith('http') ? g.id : `/${g.id}`]),
+    );
+    findImported(links, (ids) => (importedGames = ids));
+  }
+  markImportedGames(); // the list from last time
 
   async function fetchGames() {
     if (!username.trim() || loading) return;
     loading = true;
     error = '';
     games = [];
+    importedGames = [];
+    confirmGame = '';
 
     try {
-      const chess = new Chess();
-      games = platform === 'lichess' ? await fetchLichessGames(chess) : await fetchChesscomGames(chess);
+      games = platform === 'lichess' ? await fetchLichessGames() : await fetchChesscomGames();
+      markImportedGames();
     } catch (err: any) {
       error = err.message || 'An error occurred';
     } finally {
@@ -302,6 +333,10 @@
   }
 
   function loadGame(game: GameRow) {
+    if (importedGames.includes(game.id) && confirmGame !== game.id) {
+      confirmGame = game.id;
+      return;
+    }
     // As an added chapter the game is named after its players
     const pgn = addToChapters && !tagText(game.pgn, 'ChapterName')
       ? setPgnTag(game.pgn, 'ChapterName', game.title)
@@ -321,9 +356,13 @@
     return null;
   }
 
+  /** Stops a study list that is still arriving, when the user picks one from it */
+  let stopListing: (() => void) | null = null;
+
   async function fetchStudies() {
     const query = studyQuery.trim();
     if (!query || loading) return;
+    let stopped = false;
     loading = true;
     error = '';
     studies = [];
@@ -340,19 +379,36 @@
           headers: { Accept: 'application/x-ndjson', ...authHeaders() },
         });
         if (!res.ok) throw httpError(res, 'Lichess user');
-        const text = await res.text();
-        studies = text
-          .trim()
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => {
-            const data = JSON.parse(line);
-            return {
-              id: data.id,
-              name: data.name,
-              updated: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString() : '',
-            };
-          });
+        // Lichess sends long lists slowly, one study per line: show them as they arrive
+        const addLines = (lines: string[]) => {
+          const found = lines
+            .filter((line) => line.trim())
+            .map((line) => {
+              const data = JSON.parse(line);
+              return {
+                id: data.id,
+                name: data.name,
+                updated: data.updatedAt ? new Date(data.updatedAt).toLocaleDateString() : '',
+              };
+            });
+          if (found.length > 0) studies = [...studies, ...found];
+        };
+        const reader = res.body!.getReader();
+        stopListing = () => {
+          stopped = true;
+          reader.cancel().catch(() => {});
+        };
+        const decoder = new TextDecoder();
+        let rest = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (stopped) return;
+          if (done) break;
+          const lines = (rest + decoder.decode(value, { stream: true })).split('\n');
+          rest = lines.pop() ?? '';
+          addLines(lines);
+        }
+        addLines([rest]);
         if (studies.length === 0) {
           error = token.trim()
             ? 'No studies found for that user.'
@@ -360,9 +416,13 @@
         }
       }
     } catch (err: any) {
-      error = err.message || 'An error occurred';
+      if (!stopped) error = err.message || 'An error occurred';
     } finally {
-      loading = false;
+      // Picking a study stops the list; loading then belongs to pickStudy
+      if (!stopped) {
+        loading = false;
+        stopListing = null;
+      }
       saveState();
     }
   }
@@ -391,11 +451,31 @@
       fen: item.fen,
       lastMove: item.lastMove,
       selected: true,
+      imported: false,
     }));
+    markImportedChapters(id);
+  }
+
+  /** Chapters that already have cards start unticked */
+  function markImportedChapters(studyId: string) {
+    const links: Record<string, string> = {};
+    chapters.forEach((c, i) => {
+      const path = tagText(c.pgn, 'ChapterURL').match(/\/study\/.+/)?.[0];
+      if (path) links[i] = path;
+    });
+    findImported(links, (ids) => {
+      if (study?.id !== studyId) return; // another study was opened meanwhile
+      chapters = chapters.map((c, i) =>
+        ids.includes(String(i)) ? { ...c, imported: true, selected: false } : c,
+      );
+    });
   }
 
   async function pickStudy(entry: { id: string; name: string }) {
-    if (loading) return;
+    if (stopListing) {
+      stopListing();
+      stopListing = null;
+    } else if (loading) return;
     loading = true;
     error = '';
     try {
@@ -448,7 +528,8 @@
     <div class="token-help">
       <p>
         Public studies and puzzles by theme need no token. Your <b>private studies</b> and your
-        <b>puzzle history</b> need a personal Lichess token:
+        <b>puzzle history</b> need a personal Lichess token, and Lichess may ask for one to
+        download games:
       </p>
       <ol>
         <li>
@@ -587,6 +668,9 @@
           <button class="link-btn" onclick={() => (filters = { ...DEFAULT_FILTERS })}>Reset</button>
         </div>
       {/if}
+      {#if platform === 'lichess'}
+        {@render tokenPanel('Add a Lichess token')}
+      {/if}
     {:else if tab === 'studies'}
       <div class="controls">
         <input
@@ -630,7 +714,12 @@
     {:else if tab === 'games'}
       <div class="game-list">
         {#each games as game (game.id)}
-          <button class="game-item" onclick={() => loadGame(game)}>
+          {@const imported = importedGames.includes(game.id)}
+          <button
+            class="game-item"
+            class:unselected={imported && confirmGame !== game.id}
+            onclick={() => loadGame(game)}
+          >
             <GameThumbnail fen={game.fen} lastMove={game.lastMove} />
             <div class="game-details">
               <span class="game-title">{game.title}</span>
@@ -638,6 +727,11 @@
               <span class="game-meta">
                 <span class="result-{game.result.toLowerCase()}">{game.result}</span> • {game.opening}
               </span>
+              {#if imported}
+                <span class="imported">
+                  Already imported{confirmGame === game.id ? '. Click again to load it anyway' : ''}
+                </span>
+              {/if}
             </div>
           </button>
         {/each}
@@ -662,6 +756,9 @@
             <GameThumbnail fen={chapter.fen} lastMove={chapter.lastMove} />
             <div class="game-details">
               <span class="game-title">{chapter.title}</span>
+              {#if chapter.imported}
+                <span class="imported">Already imported</span>
+              {/if}
             </div>
           </label>
         {/each}
@@ -934,6 +1031,15 @@
       min-width: 0;
     }
 
+    .imported {
+      color: var(--status-inac);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    /* The hovered row is light, where yellow can't be read */
+    .game-item:hover .imported {
+      color: inherit;
+    }
     .result-won {
       color: var(--status-pass);
       font-weight: bold;
