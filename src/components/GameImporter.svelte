@@ -26,6 +26,7 @@
     color: 'any' | 'white' | 'black';
     opponent: string;
     ratedOnly: boolean;
+    skipImported: boolean;
     from: string; // yyyy-mm-dd, '' for no limit
     to: string;
   }
@@ -47,6 +48,7 @@
     color: 'any',
     opponent: '',
     ratedOnly: false,
+    skipImported: false,
     from: '',
     to: '',
   };
@@ -80,12 +82,16 @@
   let importedGames = $state<string[]>([]);
   /** The already imported game that was clicked once; a second click loads it anyway */
   let confirmGame = $state('');
+  const shownGames = $derived(
+    filters.skipImported ? games.filter((g) => !importedGames.includes(g.id)) : games,
+  );
 
   const filtersActive = $derived(
     filters.speed !== 'any' ||
       filters.color !== 'any' ||
       !!filters.opponent.trim() ||
       filters.ratedOnly ||
+      filters.skipImported ||
       !!filters.from ||
       !!filters.to,
   );
@@ -161,14 +167,53 @@
 
   // ---------------------------------------------------------------- games
 
+  /** Skipping imported games, how many batches of older games to look through for new ones */
+  const MAX_BATCHES = 10;
+
   async function fetchLichessGames(): Promise<GameRow[]> {
+    const rows: GameRow[] = [];
+    let before: number | undefined;
+    for (let batch = 0; batch < MAX_BATCHES; batch++) {
+      let page: LichessGame[];
+      try {
+        page = await fetchLichessPage(before);
+      } catch (err) {
+        if (rows.length === 0) throw err;
+        break; // e.g. too many requests: show the new games found so far
+      }
+      const imported = filters.skipImported ? await findImportedGames(page.map((g) => g.id)) : [];
+      rows.push(
+        ...page
+          .filter((g) => !imported.includes(g.id))
+          .map((g) => gameRow(g.id, `${playerName(g, 'white')} vs ${playerName(g, 'black')}`, g.pgn)),
+      );
+      // Fewer games than asked for: there are no older ones
+      if (!filters.skipImported || rows.length >= filters.max || page.length < filters.max) break;
+      before = Math.min(...page.map((g) => g.createdAt)) - 1;
+    }
+    return rows.slice(0, filters.max);
+  }
+
+  interface LichessGame {
+    id: string;
+    pgn: string;
+    createdAt: number;
+    players: Record<'white' | 'black', { user?: { name: string } }>;
+  }
+
+  const playerName = (game: LichessGame, color: 'white' | 'black') =>
+    game.players[color].user?.name || 'Anonymous';
+
+  /** The user's latest games that match the filters, or the latest up to a time (ms) */
+  async function fetchLichessPage(before?: number): Promise<LichessGame[]> {
     const params = new URLSearchParams({ max: String(filters.max), pgnInJson: 'true' });
     if (filters.speed !== 'any') params.set('perfType', filters.speed);
     if (filters.color !== 'any') params.set('color', filters.color);
     if (filters.opponent.trim()) params.set('vs', filters.opponent.trim());
     if (filters.ratedOnly) params.set('rated', 'true');
     if (filters.from) params.set('since', String(dayStart(filters.from)));
-    if (filters.to) params.set('until', String(dayEnd(filters.to)));
+    const until = before ?? (filters.to ? dayEnd(filters.to) : undefined);
+    if (until !== undefined) params.set('until', String(until));
 
     const res = await fetch(
       `https://lichess.org/api/games/user/${encodeURIComponent(username.trim())}?${params}`,
@@ -187,11 +232,7 @@
       .trim()
       .split('\n')
       .filter(Boolean)
-      .map((line) => {
-        const data = JSON.parse(line);
-        const title = `${data.players.white.user?.name || 'Anonymous'} vs ${data.players.black.user?.name || 'Anonymous'}`;
-        return gameRow(data.id, title, data.pgn);
-      });
+      .map((line) => JSON.parse(line));
   }
 
   async function fetchChesscomGames(): Promise<GameRow[]> {
@@ -232,7 +273,11 @@
       const monthRes = await fetch(archives[i]);
       if (!monthRes.ok) throw httpError(monthRes, 'Chess.com games');
       const { games: monthGames } = await monthRes.json();
-      collected.push(...[...monthGames].reverse().filter(keep));
+      const matching = [...monthGames].reverse().filter(keep);
+      const imported = filters.skipImported
+        ? await findImportedGames(matching.map((g) => g.url))
+        : [];
+      collected.push(...matching.filter((g) => !imported.includes(g.url)));
     }
 
     return collected
@@ -243,21 +288,28 @@
   /**
    * Asks the add-on which games or chapters already have cards. They are found by their link,
    * which the sites put in the PGN, so anything imported before this check existed counts too.
-   * links: id -> the end of the link; onFound gets the ids that have cards
+   * links: id -> the end of the link; answers with the ids that have cards
    */
-  function findImported(links: Record<string, string>, onFound: (ids: string[]) => void) {
-    if (typeof pycmd === 'undefined' || Object.keys(links).length === 0) return;
-    (window as any).pycmd(`chessRs:findImported:${JSON.stringify(links)}`, (ids: unknown) => {
-      if (Array.isArray(ids)) onFound(ids); // an older add-on doesn't answer
+  function findImported(links: Record<string, string>): Promise<string[]> {
+    if (typeof pycmd === 'undefined' || Object.keys(links).length === 0) return Promise.resolve([]);
+    return new Promise((resolve) => {
+      // An older add-on doesn't know the question
+      const timeout = setTimeout(() => resolve([]), 5000);
+      (window as any).pycmd(`chessRs:findImported:${JSON.stringify(links)}`, (ids: unknown) => {
+        clearTimeout(timeout);
+        resolve(Array.isArray(ids) ? ids : []);
+      });
     });
   }
 
-  function markImportedGames() {
-    // Only the end of a Lichess link: it has been both lichess.org/<id> and lichess.org/game/<id>
-    const links = Object.fromEntries(
-      games.map((g) => [g.id, g.id.startsWith('http') ? g.id : `/${g.id}`]),
-    );
-    findImported(links, (ids) => (importedGames = ids));
+  /** Only the end of a Lichess link: it has been both lichess.org/<id> and lichess.org/game/<id> */
+  const findImportedGames = (ids: string[]) =>
+    findImported(Object.fromEntries(ids.map((id) => [id, id.startsWith('http') ? id : `/${id}`])));
+
+  async function markImportedGames() {
+    const listed = games;
+    const ids = await findImportedGames(listed.map((g) => g.id));
+    if (games === listed) importedGames = ids; // unless another list was fetched meanwhile
   }
   markImportedGames(); // the list from last time
 
@@ -271,6 +323,7 @@
 
     try {
       games = platform === 'lichess' ? await fetchLichessGames() : await fetchChesscomGames();
+      if (games.length === 0 && filters.skipImported) error = 'No new games found with these filters.';
       markImportedGames();
     } catch (err: any) {
       error = err.message || 'An error occurred';
@@ -457,18 +510,17 @@
   }
 
   /** Chapters that already have cards start unticked */
-  function markImportedChapters(studyId: string) {
+  async function markImportedChapters(studyId: string) {
     const links: Record<string, string> = {};
     chapters.forEach((c, i) => {
       const path = tagText(c.pgn, 'ChapterURL').match(/\/study\/.+/)?.[0];
       if (path) links[i] = path;
     });
-    findImported(links, (ids) => {
-      if (study?.id !== studyId) return; // another study was opened meanwhile
-      chapters = chapters.map((c, i) =>
-        ids.includes(String(i)) ? { ...c, imported: true, selected: false } : c,
-      );
-    });
+    const ids = await findImported(links);
+    if (study?.id !== studyId) return; // another study was opened meanwhile
+    chapters = chapters.map((c, i) =>
+      ids.includes(String(i)) ? { ...c, imported: true, selected: false } : c,
+    );
   }
 
   async function pickStudy(entry: { id: string; name: string }) {
@@ -665,6 +717,9 @@
           <label class="check">
             <input type="checkbox" bind:checked={filters.ratedOnly} /> Rated only
           </label>
+          <label class="check" title="Leaves out games you already have cards for, and looks further back for new ones">
+            <input type="checkbox" bind:checked={filters.skipImported} /> Skip imported
+          </label>
           <button class="link-btn" onclick={() => (filters = { ...DEFAULT_FILTERS })}>Reset</button>
         </div>
       {/if}
@@ -713,7 +768,7 @@
       <!-- The Puzzles tab shows its own list -->
     {:else if tab === 'games'}
       <div class="game-list">
-        {#each games as game (game.id)}
+        {#each shownGames as game (game.id)}
           {@const imported = importedGames.includes(game.id)}
           <button
             class="game-item"
@@ -735,8 +790,12 @@
             </div>
           </button>
         {/each}
-        {#if !loading && games.length === 0 && !error}
-          <div class="empty">No games to display.</div>
+        {#if !loading && shownGames.length === 0 && !error}
+          <div class="empty">
+            {games.length === 0
+              ? 'No games to display.'
+              : 'All of these games are already imported. Fetch to look for new ones.'}
+          </div>
         {/if}
       </div>
     {:else if study}
