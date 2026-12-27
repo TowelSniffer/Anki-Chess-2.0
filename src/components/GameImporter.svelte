@@ -486,11 +486,11 @@
     const res = await fetch(`https://lichess.org/api/study/${path}.pgn?clocks=false`, {
       headers: authHeaders(),
     });
-    if (res.status === 403 || res.status === 404) {
+    if (res.status === 404) throw new Error('Study not found.');
+    if (res.status === 403) {
       throw new Error(
-        token.trim()
-          ? 'Study not found, or this token cannot read it.'
-          : 'Study not found. If it is private, add a Lichess token (below).',
+        "This study can't be imported: it is private, or its owner turned off sharing. Studies you can import show a share icon on their Lichess page." +
+          (token.trim() ? '' : ' If you are a member of it, add a Lichess token (below).'),
       );
     }
     if (!res.ok) throw httpError(res, 'Study');
