@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getContext } from 'svelte';
+  import { getContext, untrack } from 'svelte';
   import GameThumbnail from './GameThumbnail.svelte';
   import PuzzleImportTab from './PuzzleImportTab.svelte';
   import IconClose from '~icons/material-symbols/close-sharp';
@@ -14,7 +14,8 @@
    * is only needed for private studies and the user's own puzzle history.
    */
 
-  let { onClose }: { onClose: () => void } = $props();
+  let { onClose, sentStudy = null }: { onClose: () => void; sentStudy?: { id: string } | null } =
+    $props();
 
   const gameStore = getContext<GameStore>('GAME_STORE');
 
@@ -539,6 +540,26 @@
     }
   }
 
+  /** Lichess has no API to search studies: the add-on opens the site, with an import button */
+  function browseStudies() {
+    if (typeof pycmd !== 'undefined') {
+      pycmd(`chessRs:browseStudies:${window.__EDITOR_DIALOG_ID__ ?? ''}`);
+    } else window.open('https://lichess.org/study', '_blank');
+  }
+
+  // A study sent from that window. The link also goes in the box, to fetch it again from there
+  $effect(() => {
+    if (!sentStudy) return;
+    const { id } = sentStudy;
+    untrack(() => {
+      tab = 'studies';
+      study = null;
+      chapters = [];
+      studyQuery = `https://lichess.org/study/${id}`;
+      pickStudy({ id, name: '' }).then(saveState);
+    });
+  });
+
   function importChapters() {
     if (selectedChapters.length === 0) return;
     loadIntoEditor(selectedChapters.map((c) => c.pgn.trim()).join('\n\n'));
@@ -739,6 +760,7 @@
         </button>
       </div>
 
+      <button class="link-btn" onclick={browseStudies}>Browse studies on Lichess</button>
       {@render tokenPanel('Private studies: add a Lichess token')}
     {/if}
 
@@ -840,7 +862,7 @@
           </button>
         {/each}
         {#if !loading && studies.length === 0 && !error}
-          <div class="empty">Paste a study link, or enter a username to list their studies.</div>
+          <div class="empty">Browse Lichess for a study, paste a study link, or enter a username.</div>
         {/if}
       </div>
     {/if}

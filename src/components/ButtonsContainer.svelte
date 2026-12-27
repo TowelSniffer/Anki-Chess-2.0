@@ -40,6 +40,16 @@
   const engineStore = getContext<EngineStore>('ENGINE_STORE');
 
   let showImporter = $state(false);
+  /** The study sent from the add-on's Lichess window, for the import window to open */
+  let sentStudy = $state.raw<{ id: string } | null>(null);
+  $effect(() => {
+    if (!isEditorWindow) return;
+    window.receiveStudy = (id) => {
+      sentStudy = { id };
+      showImporter = true;
+    };
+    return () => delete window.receiveStudy;
+  });
   let showChapters = $state(false);
 
   /*
@@ -201,7 +211,7 @@
 <Dropdown icon={IconMenu} items={optionsMenuData} position="bottom-right" />
 
 {#if showImporter}
-  <GameImporter onClose={() => (showImporter = false)} />
+  <GameImporter {sentStudy} onClose={() => ((showImporter = false), (sentStudy = null))} />
 {/if}
 
 {#if showChapters && showChaptersButton}

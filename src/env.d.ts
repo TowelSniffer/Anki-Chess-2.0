@@ -10,6 +10,8 @@ declare global {
     };
     updateChessMode?: (mode: string) => void;
     updateRawPgn?: (pgn: string) => void;
+    /** Called by the add-on's Lichess window with the id of the study to import */
+    receiveStudy?: (id: string) => void;
 
     // Card state (set in main.ts per card)
     chapterIdx?: number;
