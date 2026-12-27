@@ -1,5 +1,6 @@
 import type { CustomPgnGame } from '$Types/ChessStructs';
-import { validateFen, DEFAULT_POSITION } from 'chess.js';
+import { DEFAULT_POSITION } from 'chess.js';
+import { openPosition } from '$features/chessJs/positions';
 import { parse } from '@mliebelt/pgn-parser';
 
 interface ParsedObject {
@@ -46,8 +47,15 @@ export function parsePGN(rawPgn: string): ParsedObject {
 
   if (isFen(rawPgn)) {
     // Check if FEN iput for AI mode
-    // Validate with chess.js and wrap in minimal pgn structure
-    const { ok, error } = validateFen(pgnCheck);
+    // Validate and wrap in minimal pgn structure (illegal positions are allowed for reading)
+    let ok = true;
+    try {
+      openPosition(pgnCheck);
+    } catch (e) {
+      ok = false;
+      errorMsg = e instanceof Error ? e.message : 'Invalid FEN';
+      console.warn(errorMsg);
+    }
 
     const now = new Date();
     const year = now.getFullYear();
@@ -55,10 +63,6 @@ export function parsePGN(rawPgn: string): ParsedObject {
     const day = String(now.getDate()).padStart(2, '0');
     const formattedDate = `${year}.${month}.${day}`;
 
-    if (error) {
-      console.warn(error);
-      errorMsg = error;
-    }
     const fen = ok ? pgnCheck : DEFAULT_POSITION;
     const setup = pgnCheck ? `\n[SetUp "1"]` : '';
     pgnCheck = `[Date "${formattedDate}"]\n[FEN "${fen}"]${setup}\n\n*`;

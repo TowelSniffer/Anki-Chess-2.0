@@ -11,7 +11,7 @@
   import IconBolt from '~icons/material-symbols/bolt';
   import { focusEditable } from '$utils/toolkit/focusEditable';
   import IconClose from '~icons/material-symbols/close-sharp';
-  import { playlistTitles, assignCardOrds } from '$features/pgn/pgnMulti';
+  import { playlistTitles, assignCardOrds, hasIllegalStart } from '$features/pgn/pgnMulti';
 
   let {
     variant = 'inline',
@@ -67,6 +67,26 @@
     })
   );
 
+  // An illegal position can't be a flashcard, however it got there (import, paste, a new
+  // chapter from a position): it goes to the context chapters
+  $effect(() => {
+    if (isPopup) return;
+    const cache = gameStore.playlistCache;
+    const isBadCard = (x: (typeof cache)[number]) =>
+      x.section === 'Flashcards' && hasIllegalStart(x.pgn);
+    if (!cache.some(isBadCard)) return;
+    untrack(() => {
+      const updated = cache.map((item) =>
+        isBadCard(item)
+          ? { ...item, section: studyName, pgn: setPgnTag(item.pgn, 'StudyName', studyName) }
+          : item,
+      );
+      gameStore.playlistCache = updated;
+      const active = updated[gameStore.activeGameIndex];
+      if (active && gameStore.rootGame?.tags) gameStore.rootGame.tags.StudyName = active.section;
+    });
+  });
+
   // Keep each flashcard's Anki cloze number up to date (card creation only). An existing note
   // keeps its numbers so review history stays with the right chapter; a new note is numbered
   // in sidebar order.
@@ -112,13 +132,14 @@
           return item;
         });
 
-        // If zero flashcards existed, promote the first chapter
-        if (!foundOne && updated.length > 0) {
+        // If zero flashcards existed, promote the first chapter that can be one
+        const first = foundOne ? -1 : updated.findIndex((x) => !hasIllegalStart(x.pgn));
+        if (first !== -1) {
           changed = true;
-          updated[0] = {
-            ...updated[0],
+          updated[first] = {
+            ...updated[first],
             section: 'Flashcards',
-            pgn: setPgnTag(updated[0].pgn, 'StudyName', 'Flashcards'),
+            pgn: setPgnTag(updated[first].pgn, 'StudyName', 'Flashcards'),
           };
         }
 
@@ -296,6 +317,8 @@
   {@const { item, idx } = mappedItem}
   {@const isEditing = editingChapterId === item.id}
   {@const title = titles[idx] ?? item.title}
+  {@const isIllegal = !isPopup && hasIllegalStart(item.pgn)}
+  {@const isOnlyCard = !isCloze && item.section === 'Flashcards'}
   <div
     class="game-item"
     role="button"
@@ -363,10 +386,10 @@
           </button>
           <button
             class="action-btn"
-            title={item.section === 'Flashcards' ? 'Move to Context' : (isCloze ? 'Move to Flashcards' : 'Set as Flashcard')}
+            title={isIllegal ? "An illegal position can't be a flashcard" : item.section === 'Flashcards' ? 'Move to Context' : (isCloze ? 'Move to Flashcards' : 'Set as Flashcard')}
             onclick={(e) => toggleFlashcard(idx, e)}
-            disabled={!isCloze && item.section === 'Flashcards'}
-            style={!isCloze && item.section === 'Flashcards' ? 'opacity: 0.3; cursor: default;' : ''}
+            disabled={isOnlyCard || isIllegal}
+            style={isOnlyCard || isIllegal ? 'opacity: 0.3; cursor: default;' : ''}
           >
             <IconBolt />
           </button>
@@ -416,6 +439,15 @@
             {/if}
           </div>
         {/if}
+      {:else if isIllegal}
+        <div class="sub-row">
+          <span
+            class="blank-warning"
+            title="This position can't occur in a game, so it can only be a context chapter"
+          >
+            Illegal position
+          </span>
+        </div>
       {/if}
     </div>
   </div>

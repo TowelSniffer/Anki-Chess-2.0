@@ -17,7 +17,7 @@ import type { TimerStore } from '$stores/timerStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
 import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, setPgnTag, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
 
-import { Chess, DEFAULT_POSITION } from 'chess.js';
+import { DEFAULT_POSITION } from 'chess.js';
 import { Chessground } from '@lichess-org/chessground';
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
@@ -30,6 +30,7 @@ import { augmentPgnTree, addMoveToPgn } from '$features/pgn/augmentPgn';
 import { playAiMove } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { updateBoard } from '$features/board/boardAnimation';
+import { illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
 import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
 import { blunderNags } from '$features/pgn/nags';
 import { getSystemShapes, parseCal, parseCsl, type PgnShapes } from '$features/board/arrows';
@@ -1001,6 +1002,9 @@ export class GameStore {
       // Augment on raw objects with a throwaway native map
       const tempMap = new Map<string, CustomPgnMove>();
       const startFen = parsedPgn.tags?.FEN ?? DEFAULT_POSITION;
+      // An illegal position can be read through, but not practised
+      const illegal = this.boardMode === 'Viewer' ? null : illegalReason(startFen);
+      if (illegal) throw new Error(illegal);
       const chess = this.newChess(startFen);
       augmentPgnTree(parsedPgn.moves, [], chess, tempMap);
 
@@ -1443,8 +1447,14 @@ export class GameStore {
     this.engineStore.stop(); // Don't wait out the move being thought about
   }
 
+  /** False on an illegal position, which the engine can't be given */
+  get canAnalyse() {
+    return isEnginePosition(this.startFen) && isEnginePosition(this.fen);
+  }
+
   async analyseLine() {
     if (this.isAnalysingLine || !this.hasNext || !this.engineStore.enabled) return;
+    if (!this.canAnalyse) return;
 
     const run = ++this.#analyseLineRun;
     const game = this.rootGame;
@@ -1567,7 +1577,7 @@ export class GameStore {
     heroColor: Color = this.turn,
     engineIndex: number = this.getUserConfig.batchEngineIndex,
   ) {
-    if (!this.engineStore.enabled || !this.rootGame) return;
+    if (!this.engineStore.enabled || !this.rootGame || !this.canAnalyse) return;
     this.#abortTreeBuild = false;
 
     const bgChess = this.newChess(this.fen);
@@ -1912,7 +1922,7 @@ export class GameStore {
 
   // --- Chess js ---
   newChess(fen?: string) {
-    return new Chess(fen);
+    return openPosition(fen);
   }
 
   destroy() {

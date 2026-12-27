@@ -1,6 +1,7 @@
 import type { Key } from '@lichess-org/chessground/types';
 import type { Move, Square, Color } from 'chess.js';
-import { Chess, SQUARES } from 'chess.js';
+import { SQUARES } from 'chess.js';
+import { openPosition } from './positions';
 import type { CustomPgnMove } from '$Types/ChessStructs';
 
 export type MoveInput =
@@ -37,7 +38,7 @@ export function areMovesEqual(
 }
 
 export function isMoveLegal(moveInput: MoveInput, fen: string): boolean {
-  const tempChess = new Chess(fen);
+  const tempChess = openPosition(fen);
   const legalMoves = tempChess.moves({ verbose: true });
 
   if (typeof moveInput === 'string') {
@@ -61,13 +62,13 @@ export function getLegalMove(moveInput: MoveInput, fen: string): Move | null {
     return null;
   }
 
-  const tempChess = new Chess(fen);
+  const tempChess = openPosition(fen);
   return tempChess.move(moveInput);
 }
 
 export function isPromotion(orig: Square, dest: Square, fen: string): boolean {
   if (SQUARES.includes(orig)) {
-    const tempChess = new Chess(fen);
+    const tempChess = openPosition(fen);
     const piece = tempChess.get(orig);
     if (!piece || piece.type !== 'p') {
       return false;
@@ -91,7 +92,7 @@ export function toDests(fen: string): Map<Square, Square[]> {
     return typeof move === 'object' && move !== null;
   }
   const dests = new Map<Square, Square[]>();
-  const tempChess = new Chess(fen);
+  const tempChess = openPosition(fen);
   SQUARES.forEach((s) => {
     const ms = tempChess.moves({ square: s, verbose: true });
     const moveObjects = ms.filter(isMoveObject);

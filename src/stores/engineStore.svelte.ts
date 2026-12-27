@@ -3,6 +3,7 @@ import type { UserConfigOpts } from '$Types/UserConfig';
 import type { BoardModes } from '$Types/ChessStructs';
 import { SvelteMap } from 'svelte/reactivity';
 import { Chess, DEFAULT_POSITION, type Square } from 'chess.js';
+import { isEnginePosition } from '$features/chessJs/positions';
 import { setTrackedTimeout } from '$utils/toolkit/whiteElephantDraw';
 import pkg from '../../package.json';
 
@@ -340,6 +341,14 @@ export class EngineStore {
   }
 
   async analyse(pos: EnginePosition) {
+    // An illegal position can crash the engine. Only stop what it was doing, without waiting:
+    // the next position may already be queued by then.
+    if (!isEnginePosition(pos.startFen) || !isEnginePosition(pos.fen)) {
+      this.#pendingPos = null;
+      if (this.isThinking) this.#sendUci('stop');
+      return;
+    }
+
     // If we are already thinking about this exact FEN, do nothing
     const isExisitingAnalysis =
       this.isThinking && this.#currentPos?.fen === pos.fen && !this.#pendingPos;
@@ -363,6 +372,7 @@ export class EngineStore {
     pos: EnginePosition,
     moveTime: number = this.analysisThinkingTime,
   ): Promise<string> {
+    if (!isEnginePosition(pos.startFen) || !isEnginePosition(pos.fen)) return '';
     await this.stop(); // Ensure previous analysis is dead BEFORE creating new promises
 
     const { promise, resolve } = Promise.withResolvers<string>();

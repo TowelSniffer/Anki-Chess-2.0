@@ -131,6 +131,8 @@
           <div class="error-msg">
             {engineStore.engineError}
           </div>
+        {:else if !gameStore.canAnalyse}
+          <div class="illegal-msg">The engine can't analyse an illegal position.</div>
         {:else if !aiMode}
           {#each Array(engineStore.engineMultiPv) as _, i (i)}
             {@const line = analysis?.lines[i]}
@@ -294,6 +296,12 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .illegal-msg {
+    padding: 0.5rem;
+    text-align: center;
+    white-space: normal;
   }
 
   .error-msg {

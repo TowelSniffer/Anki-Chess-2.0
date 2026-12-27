@@ -276,6 +276,9 @@ function checkInsufficientMaterial(fenPosition: string) {
   // If any pawns, rooks, or queens exist, material is sufficient
   if (/[pPqQrR]/.test(pieces)) return false;
 
+  // A diagram without both kings isn't a drawn game
+  if (!pieces.includes('K') || !pieces.includes('k')) return false;
+
   // Remaining cases: Kings only, or K+B vs K, K+N vs K.
   // (Note: K+B vs K+B of same color is technically a draw, but rare enough
   // that a length check handles 99% of realistic insufficient material states).

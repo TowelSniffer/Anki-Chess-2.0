@@ -1,5 +1,6 @@
 import { getPgnTagValue, parsePGN } from '$features/pgn/pgnParsing';
-import { Chess, type Move } from 'chess.js';
+import { isLegalPosition, openPosition } from '$features/chessJs/positions';
+import type { Move } from 'chess.js';
 import type { PgnPath } from '$Types/ChessStructs';
 
 export interface PlaylistItem {
@@ -175,6 +176,12 @@ export function pgnHasMoves(pgn: string): boolean {
   return /[a-zA-Z]/.test(movetext);
 }
 
+/** True when a PGN starts from an illegal position: fine to read, but not as a flashcard */
+export function hasIllegalStart(pgn: string): boolean {
+  const fen = getPgnTagValue(pgn, 'FEN');
+  return typeof fen === 'string' && !isLegalPosition(fen);
+}
+
 type TagGetter = (tag: string) => string | null | undefined;
 
 const isValidPlayer = (name: string) =>
@@ -218,13 +225,13 @@ export function finalPosition(pgn: string): { fen: string; lastMove: string[] } 
   if (error) return { fen: 'start', lastMove: [] };
 
   let last: Move | undefined;
-  let chess = new Chess();
+  let chess = openPosition();
   try {
     const setup = getPgnTagValue(pgn, 'FEN');
-    if (setup) chess = new Chess(String(setup));
+    if (setup) chess = openPosition(String(setup));
     for (const move of parsedPgn.moves) last = chess.move(move.notation.notation);
   } catch {
-    // An illegal move or starting position: keep what was reached
+    // An illegal move or unreadable starting position: keep what was reached
   }
   return { fen: chess.fen(), lastMove: last ? [last.from, last.to] : [] };
 }
