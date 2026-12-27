@@ -16,16 +16,12 @@
   import EmptyChapterTools from './EmptyChapterTools.svelte';
   import NagEditorPopup from './uiUtility/NagEditorPopup.svelte';
   import TagEditorPopup from './uiUtility/TagEditorPopup.svelte';
-  import lichessOpenings from '$assets/lichess_openings.json';
-
-  // Keyed by board FEN; typed as a record so it can be looked up with any FEN string
-  type OpeningEntry = (typeof lichessOpenings)[keyof typeof lichessOpenings];
-  const lichessBook = lichessOpenings as Record<string, OpeningEntry | undefined>;
 
   import { clickOutside } from '$utils/toolkit/clickOutside';
-  import { openLink } from '$utils/toolkit/ankiTools';
+  import { openExplorer } from '$utils/toolkit/ankiTools';
   import { focusEditable } from '$utils/toolkit/focusEditable';
   import { nags, isNagKey, blunderNags } from '$features/pgn/nags';
+  import { openingAt, openingUrl } from '$features/chessJs/openings';
   import { navigatePrevMove } from '$features/pgn/pgnNavigate';
 
   let editingCommentPath = $state<string | null>(null);
@@ -113,12 +109,12 @@
     const length = Math.min(moves.length - 1, 25);
     // Iterate backward to find the last match efficiently
     for (let i = length; i >= 0; i--) {
-      const fenAfter = moves[i].after.split(' ')[0];
-      if (lichessBook[fenAfter]) {
+      const openingData = openingAt(moves[i].after);
+      if (openingData) {
         return {
           index: i,
           move: moves[i],
-          openingData: lichessBook[fenAfter],
+          openingData,
         };
       }
     }
@@ -500,14 +496,12 @@
   {@const commentAfter = move.commentAfter}
 
   {#if commentDiag?.opening}
-    {@const cleanName = commentDiag.opening.replace(/[^a-zA-Z0-9 ]/g, '').replace(/\s+/g, '_')}
-    {@const url = `https://lichess.org/opening/${cleanName}`}
     <span class="commentDiag">
       <a
-        href={url}
+        href={openingUrl(commentDiag.opening)}
         onclick={(e) => {
           e.preventDefault();
-          openLink('chessRs:openExplorer', url);
+          openExplorer(commentDiag.opening);
         }}>{commentDiag.opening}</a
       >
     </span>

@@ -1,3 +1,4 @@
+import { openingUrl } from '$features/chessJs/openings';
 import { userConfig } from '$stores/userConfig.svelte';
 import { setTrackedTimeout } from './whiteElephantDraw';
 import type { GameStore } from '$stores/gameStore.svelte';
@@ -22,6 +23,20 @@ export function openLink(pyCmd: string, url: string) {
   } else {
     // Fallback for dev server outside Anki
     window.open(url, '_blank');
+  }
+}
+
+/**
+ * Opens Lichess's opening explorer on an opening, or on its front page without one. In Anki it
+ * gets a window of its own; one opened from the PGN editor closes with it.
+ */
+export function openExplorer(opening?: string) {
+  const url = openingUrl(opening);
+  const dialogId = window.__EDITOR_DIALOG_ID__;
+  if (dialogId && typeof pycmd !== 'undefined') {
+    pycmd(`chessRs:openEditorExplorer:${JSON.stringify({ url, dialogId })}`);
+  } else {
+    openLink('chessRs:openExplorer', url);
   }
 }
 

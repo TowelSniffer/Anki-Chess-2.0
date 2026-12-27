@@ -31,6 +31,7 @@ import { playAiMove, startAiGame } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { updateBoard } from '$features/board/boardAnimation';
 import { enginePositionProblem, illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
+import { openingAt } from '$features/chessJs/openings';
 import { BoardEditor } from '$stores/boardEditor.svelte';
 import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
 import { blunderNags } from '$features/pgn/nags';
@@ -608,6 +609,16 @@ export class GameStore {
     return (
       this.currentMove?.isCheckmate || this.currentMove?.isStalemate || this.currentMove?.isDraw
     );
+  }
+
+  /** The last named opening on the way to the open position */
+  get currentOpening(): string | undefined {
+    for (let path = this.pgnPath; path.length; path = navigatePrevMove(path)) {
+      const move = this.getMoveByPath(path);
+      const opening = move && openingAt(move.after);
+      if (opening) return opening.name;
+    }
+    return undefined;
   }
 
   get prevPath() {

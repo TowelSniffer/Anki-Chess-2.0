@@ -14,6 +14,7 @@
   import IconMenu from '~icons/material-symbols/menu';
   import IconReplay from '~icons/material-symbols/replay';
   import IconDownload from '~icons/material-symbols/download';
+  import IconExplorer from '~icons/material-symbols/menu-book-sharp';
 
   import GameImporter from './GameImporter.svelte';
   import ChapterPopup from './ChapterPopup.svelte';
@@ -21,6 +22,7 @@
 
   import { getOptionsData } from '$utils/configs/menu';
   import { getContext } from 'svelte';
+  import { openExplorer } from '$utils/toolkit/ankiTools';
   import { shortcutTip } from '$features/shortcuts/shortcutTip';
   const isEditorWindow = getContext<boolean>('IS_EDITOR_WINDOW') ?? false;
 
@@ -120,6 +122,17 @@
     <button class="iconBtn" title="Import Game" onclick={() => (showImporter = true)}>
       <span class="md-small">
         <IconDownload />
+      </span>
+    </button>
+    <button
+      class="iconBtn"
+      title={gameStore.currentOpening
+        ? `Opening Explorer: ${gameStore.currentOpening}`
+        : 'Opening Explorer'}
+      onclick={() => openExplorer(gameStore.currentOpening)}
+    >
+      <span class="md-small">
+        <IconExplorer />
       </span>
     </button>
   {/if}
