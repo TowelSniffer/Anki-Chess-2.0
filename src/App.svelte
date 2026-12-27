@@ -378,6 +378,18 @@
     }
   }
 
+  #container.is-editor:has(:global(.board-setup)) {
+    @media (orientation: landscape) {
+      @include editor-board-size-setup;
+    }
+    @media (orientation: landscape) and (max-width: 860px) {
+      @include editor-board-size-setup-stacked;
+    }
+    @media (orientation: portrait) {
+      @include editor-board-size-setup-stacked;
+    }
+  }
+
   @media (orientation: portrait) {
     #container {
       grid-template-areas:

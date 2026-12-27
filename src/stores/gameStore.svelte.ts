@@ -15,7 +15,7 @@ import type {
 import type { EngineStore, AnalysisScore, EnginePosition } from './engineStore.svelte';
 import type { TimerStore } from '$stores/timerStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
-import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, setPgnTag, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
+import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, setPgnTag, isEngineChapter, ENGINE_CARD_TAG, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
 
 import { DEFAULT_POSITION } from 'chess.js';
 import { Chessground } from '@lichess-org/chessground';
@@ -30,12 +30,13 @@ import { augmentPgnTree, addMoveToPgn } from '$features/pgn/augmentPgn';
 import { playAiMove, startAiGame } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { updateBoard } from '$features/board/boardAnimation';
-import { illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
+import { enginePositionProblem, illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
+import { BoardEditor } from '$stores/boardEditor.svelte';
 import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
 import { blunderNags } from '$features/pgn/nags';
 import { getSystemShapes, parseCal, parseCsl, type PgnShapes } from '$features/board/arrows';
 import { playSound } from '$features/audio/audio';
-import { parsePGN, classifyMove, getPgnTagValue } from '$features/pgn/pgnParsing';
+import { parsePGN, classifyMove, getPgnTagValue, isFen } from '$features/pgn/pgnParsing';
 import {
   setTrackedTimeout,
   clearTrackedTimeout,
@@ -77,6 +78,10 @@ export class GameStore {
   #firstLoadDone = false;
   /** True when the editor is creating/editing a Cloze note (set by the export panel) */
   isClozeNote = false;
+  /** Set while the open chapter's starting position is being edited on the board */
+  boardEditor = $state.raw<BoardEditor | null>(null);
+  /** A bare FEN is an engine card, except one typed into the editor to start a new game */
+  #fenIsEngineCard = false;
   /** The chapter that was open before the current one, for switchToPreviousChapter */
   #previousChapterId: string | null = null;
   activeGameIndex = $state(0);
@@ -442,7 +447,24 @@ export class GameStore {
   }
 
   get viewOnly() {
+    if (this.boardEditor) return false;
+    if (this.isEngineCard && this.isPgnEditor) return true;
     return this.isPuzzleComplete || this.isCheckmate || this.isStalemate || this.#viewOnly;
+  }
+
+  /** True in the card creation / editing window, false in review */
+  get isPgnEditor(): boolean {
+    return window.__EDITOR_PGN__ !== undefined;
+  }
+
+  /** True when the open chapter is marked to be played against the engine */
+  get isEngineCard(): boolean {
+    return String(this.rootGame?.tags?.[ENGINE_CARD_TAG]) === 'true';
+  }
+
+  /** Whether the open chapter can be made an engine card or have its position edited */
+  get canSetUpChapter(): boolean {
+    return this.isPgnEditor && this.boardMode === 'Viewer' && this.rootGame?.moves.length === 0;
   }
 
   get playerColor(): CgColor {
@@ -508,7 +530,7 @@ export class GameStore {
 
   // The "Raw" Calculation (Always calculates the freshest shapes)
   get systemShapes() {
-    if (!this.cg) return [];
+    if (!this.cg || this.boardEditor) return [];
 
     const puzzleMode = /^(Puzzle|Study)$/.test(this.boardMode);
     if (this.boardMode === 'AI' || (puzzleMode && this.getUserConfig.disableAltLineArrows))
@@ -533,6 +555,7 @@ export class GameStore {
   get pgnShapes() {
     if (this.boardMode !== 'Viewer') return [];
 
+    if (this.boardEditor) return [];
     const shapesObject = this.hasPrev ? this.currentMove?.commentDiag : this.rootGame?.gameComment;
 
     return [...parseCal(shapesObject?.colorArrows), ...parseCsl(shapesObject?.colorFields)];
@@ -609,14 +632,20 @@ export class GameStore {
   }
 
   /**
-   * True when a chapter has no moves. The open chapter is read from the live game tree,
+   * True when a chapter has nothing to play: no moves, and not an engine card. The open chapter is read from the live game tree,
    * because its cached PGN is only refreshed when it is saved or switched away from.
    */
   isChapterBlank(index: number): boolean {
     const item = this.playlistCache[index];
     if (!item) return true;
+    if (this.isChapterEngineCard(index)) return false;
     if (index === this.activeGameIndex && this.rootGame) return this.rootGame.moves.length === 0;
     return !pgnHasMoves(item.pgn);
+  }
+
+  isChapterEngineCard(index: number): boolean {
+    if (index === this.activeGameIndex && this.rootGame) return this.isEngineCard;
+    return isEngineChapter(this.playlistCache[index]?.pgn ?? '');
   }
 
   /** Indexes of flashcard chapters with no moves: these would become blank cards */
@@ -624,6 +653,57 @@ export class GameStore {
     return this.playlistCache
       .map((item, idx) => (item.section === FLASHCARD_SECTION && this.isChapterBlank(idx) ? idx : -1))
       .filter((idx) => idx !== -1);
+  }
+
+  setEngineCard(on: boolean) {
+    if (!this.canSetUpChapter || !this.rootGame) return;
+    if (on && enginePositionProblem(this.startFen)) return;
+    this.rootGame.tags ??= {};
+    if (on) this.rootGame.tags[ENGINE_CARD_TAG] = 'true';
+    else delete this.rootGame.tags[ENGINE_CARD_TAG];
+  }
+
+  startBoardEdit() {
+    if (!this.canSetUpChapter || this.boardEditor) return;
+    this.engineStore.stop();
+    this.boardEditor = new BoardEditor(this.startFen, () => this.cg);
+  }
+
+  /** Leaves the board editor, making its position the start of the chapter or dropping it */
+  finishBoardEdit(apply: boolean) {
+    const fen = this.boardEditor?.fen;
+    if (!fen) return;
+    this.boardEditor = null;
+    if (apply && fen !== this.startFen) this.#setStartFen(fen);
+
+    this.customAnimation({ preFen: this.fen, animate: false });
+    if (this.engineStore.enabled && this.canAnalyse) {
+      this.engineStore.analyse({ fen: this.fen, startFen: this.startFen, uciMoves: '' });
+    }
+  }
+
+  #setStartFen(fen: string) {
+    const item = this.playlistCache[this.activeGameIndex];
+    if (!this.rootGame || !item) return;
+    const tags = (this.rootGame.tags ??= {});
+    if (fen === DEFAULT_POSITION) {
+      delete tags.FEN;
+      delete tags.SetUp;
+    } else {
+      tags.SetUp = '1';
+      tags.FEN = fen;
+    }
+    if (enginePositionProblem(fen)) delete tags[ENGINE_CARD_TAG];
+
+    // The sidebar goes by the cached copy: its thumbnail, and whether the position is legal
+    const updated = [...this.playlistCache];
+    updated[this.activeGameIndex] = {
+      ...item,
+      pgn: this.exportCurrentPgn() ?? item.pgn,
+      fen,
+      lastMove: [],
+    };
+    this.playlistCache = updated;
   }
 
   /**
@@ -791,6 +871,8 @@ export class GameStore {
    * Serializes active edits and current navigation path back into the raw cache.
    */
   #saveCurrentToCache() {
+    // A position still being edited is kept, like any other edit
+    if (this.playlistCache[this.activeGameIndex]) this.finishBoardEdit(true);
     const currentItem = this.playlistCache[this.activeGameIndex];
     if (!currentItem || !this.rootGame) return;
 
@@ -823,6 +905,7 @@ export class GameStore {
     // chapters added later are numbered by the editor sidebar. The cloze field fallback is for
     // the note being edited, so it only applies to the editor's first load.
     const clozeField = this.#firstLoadDone ? undefined : window.__EDITOR_NOTE__?.clozeField;
+    this.#fenIsEngineCard = !this.isPgnEditor || (!this.#firstLoadDone && !!window.__EDITOR_NOTE__);
     this.#firstLoadDone = true;
     const clozeMap = readClozeMap(rawMultiPgn, clozeField);
     for (const [ord, idx] of clozeMap) {
@@ -957,9 +1040,15 @@ export class GameStore {
   #loadNewGame(rawPGN: string) {
     // Parse rawPGN with mlieberts parser and augment with custom move information
 
+    this.boardEditor = null;
     const parsedData = parsePGN(rawPGN);
 
     const parsedPgn = parsedData.parsedPgn;
+    if (this.#fenIsEngineCard && isFen(rawPGN)) (parsedPgn.tags ??= {})[ENGINE_CARD_TAG] = 'true';
+    // An engine card has no moves of its own. Opened from review in the editor, it comes with
+    // the game just played, which isn't part of the card.
+    const engineCard = String(parsedPgn.tags?.[ENGINE_CARD_TAG]) === 'true';
+    if (engineCard && (this.isPgnEditor || this.boardMode !== 'Viewer')) parsedPgn.moves = [];
     const parsedFen = parsedPgn?.tags?.FEN ?? DEFAULT_POSITION;
 
     this.parseError = parsedData.error || null;
@@ -1377,7 +1466,7 @@ export class GameStore {
   }
 
   addMove(move: Move) {
-    if (!this.rootGame) return;
+    if (!this.rootGame || (this.isEngineCard && this.isPgnEditor)) return;
     const chess = this.newChess(this.fen);
     const newPath = addMoveToPgn(move, this.pgnPath, this.#moveMap, this.rootGame?.moves, chess);
     // update local state

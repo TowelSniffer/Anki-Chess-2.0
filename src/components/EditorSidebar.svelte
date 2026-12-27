@@ -341,7 +341,10 @@
     }}
   >
     <div style="pointer-events: none; display: flex;">
-      <GameThumbnail fen={item.fen} lastMove={item.lastMove} />
+      <!-- Drawn once, so a position changed in the board editor needs a new one -->
+      {#key item.fen}
+        <GameThumbnail fen={item.fen} lastMove={item.lastMove} />
+      {/key}
     </div>
     <div class="item-details">
       <div class="title-row">
@@ -425,15 +428,21 @@
         <!-- A renamed card no longer shows its cloze number in the title, so it goes underneath -->
         {@const showClozeNumber = !!item.title && !!item.cardOrd}
         {@const isBlank = !isPopup && gameStore.isChapterBlank(idx)}
-        {#if showClozeNumber || isBlank}
+        {@const isEngine = gameStore.isChapterEngineCard(idx)}
+        {#if showClozeNumber || isBlank || isEngine}
           <div class="sub-row">
             {#if showClozeNumber}
               <span class="cloze-number" title="This card's cloze number in Anki">
                 Cloze {item.cardOrd}
               </span>
             {/if}
+            {#if isEngine}
+              <span class="cloze-number" title="Played against the engine in review">
+                Engine Card
+              </span>
+            {/if}
             {#if isBlank}
-              <span class="blank-warning" title="This card has no moves, so it can't be created yet">
+              <span class="blank-warning" title="This card has no moves, so it can't be created yet. Add moves or make it an engine card">
                 Blank Card
               </span>
             {/if}

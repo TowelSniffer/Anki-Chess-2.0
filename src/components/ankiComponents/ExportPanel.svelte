@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { buildNoteFields } from '$features/pgn/pgnMulti';
+  import { buildNoteFields, FLASHCARD_SECTION, hasIllegalStart } from '$features/pgn/pgnMulti';
   import type { GameStore } from '$stores/gameStore.svelte';
   import IconAdd from '~icons/material-symbols/add';
   import IconSave from '~icons/material-symbols/save-sharp';
@@ -75,7 +75,7 @@
     gameStore.playlistCache.filter((x) => x.section === 'Flashcards').length,
   );
 
-  // Every flashcard chapter needs moves; context chapters may be empty
+  // Every flashcard chapter needs moves, or to be an engine card; context chapters may be empty
   let blankCardCount = $derived(gameStore.blankCardIndexes.length);
 
   type NoteFields = NonNullable<ReturnType<typeof buildNoteFields>>;
@@ -87,8 +87,12 @@
     if (flashcardCount === 0) {
       return alert('You must assign at least one chapter to the Flashcards section.');
     }
+    // A position still open in the board editor is only checked now, on saving
+    if (gameStore.playlistCache.some((x) => x.section === FLASHCARD_SECTION && hasIllegalStart(x.pgn))) {
+      return alert("An illegal position can't be a flashcard. Fix the position or move it to Context.");
+    }
     if (gameStore.blankCardIndexes.length > 0) {
-      return alert('A flashcard chapter has no moves. Add moves or move it to Context.');
+      return alert('A flashcard chapter has no moves. Add moves, make it an engine card, or move it to Context.');
     }
 
     // 2. All chapters go into the one note, with the tag and cloze field that point each
@@ -188,10 +192,10 @@
       ? 'Mark a chapter as a flashcard first'
       : blankCardCount > 0
         ? blankCardCount > 1
-          ? `${blankCardCount} cards are blank: add moves to them first`
+          ? `${blankCardCount} cards are blank: add moves, or make them engine cards`
           : flashcardCount > 1
-            ? 'A card is blank: add moves to it first'
-            : 'The card is blank: add moves first'
+            ? 'A card is blank: add moves, or make it an engine card'
+            : 'The card is blank: add moves, or make it an engine card'
         : editNote
           ? 'Save changes to this note'
           : flashcardCount > 1

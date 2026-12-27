@@ -27,6 +27,14 @@ export function isEnginePosition(fen: string): boolean {
   return !chess.isAttacked(king, turn);
 }
 
+/** Why a position can't be played against the engine, or null when it can */
+export function enginePositionProblem(fen: string): string | null {
+  if (!isLegalPosition(fen)) return "An illegal position can't be an engine card.";
+  if (!isEnginePosition(fen)) return 'The side to move could take the king.';
+  if (new Chess(fen).isGameOver()) return 'The game is already over in this position.';
+  return null;
+}
+
 /** The pieces of a FEN by square, or null when it doesn't describe a board */
 function readPieces(placement: string): Map<string, string> | null {
   const rows = placement.split('/');
@@ -42,6 +50,24 @@ function readPieces(placement: string): Map<string, string> | null {
     if (file !== 8) return null;
   }
   return pieces;
+}
+
+// Where the king and rook must stand for each castling right
+const CASTLING_HOMES: Record<string, [string, string]> = {
+  K: ['e1K', 'h1R'],
+  Q: ['e1K', 'a1R'],
+  k: ['e8k', 'h8r'],
+  q: ['e8k', 'a8r'],
+};
+
+/** The wanted castling rights that the pieces allow, in FEN order ('' when there are none) */
+export function castlingRights(placement: string, wanted: string): string {
+  const pieces = readPieces(placement);
+  return Object.entries(CASTLING_HOMES)
+    .filter(([right]) => wanted.includes(right))
+    .filter(([, homes]) => homes.every((home) => pieces?.get(home.slice(0, 2)) === home[2]))
+    .map(([right]) => right)
+    .join('');
 }
 
 /** Opens a position, illegal ones included. Throws when the FEN can't be read at all. */
@@ -61,15 +87,7 @@ export function openPosition(fen?: string): Chess {
   if (!readable) throw new Error(reason);
 
   // chess.js would castle with a king or rook that isn't there
-  const homes: Record<string, [string, string]> = {
-    K: ['e1K', 'h1R'],
-    Q: ['e1K', 'a1R'],
-    k: ['e8k', 'h8r'],
-    q: ['e8k', 'a8r'],
-  };
-  const rights = [...castling]
-    .filter((right) => homes[right]?.every((home) => pieces.get(home.slice(0, 2)) === home[2]))
-    .join('');
+  const rights = castlingRights(placement, castling);
   const epOk = ep[1] === (turn === 'w' ? '6' : '3');
 
   const chess = new Chess(

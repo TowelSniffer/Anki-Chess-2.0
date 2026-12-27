@@ -457,7 +457,7 @@ export function getConfigMenuData(): MenuItem[] {
           type: 'toggle',
           label: 'Flip PGN',
           tooltip: 
-            'The first move is played for you, and you play the other side. On engine cards (a FEN), the engine makes the first move.',
+            'The first move is played for you, and you play the other side. On engine cards, the engine makes the first move.',
           checked: userConfig.opts.flipPgn,
           onToggle: () => setConfigBoolean('flipPgn'),
         },

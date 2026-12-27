@@ -2,6 +2,7 @@ import type { Key, Color as CgColor } from '@lichess-org/chessground/types';
 import type { DrawShape } from '@lichess-org/chessground/draw';
 import type { Square } from 'chess.js';
 import type { GameStore } from '$stores/gameStore.svelte';
+import type { BoardEditor } from '$stores/boardEditor.svelte';
 import type { CustomShape } from '$Types/ChessStructs';
 import { getLegalMove, isPromotion } from '$features/chessJs/chessFunctions';
 import { shapePriority, stringifyShapes } from '$features/board/arrows';
@@ -154,12 +155,38 @@ const customBrushes = {
   yellow: { key: 'yellow', opacity: 0.8 },
 };
 
+/** The board while a position is being set up: any piece goes anywhere, or off the board */
+function getEditorConfig(store: GameStore, editor: BoardEditor) {
+  return {
+    lastMove: undefined,
+    check: false,
+    orientation: store.orientation,
+    viewOnly: false,
+    coordinates: store.getUserConfig.showCoordinates,
+    autoCastle: false,
+    premovable: { enabled: false },
+    animation: { enabled: false },
+    draggable: { deleteOnDropOff: true },
+    drawable: { enabled: false },
+    events: { select: undefined, change: editor.syncFromBoard },
+    movable: {
+      free: true,
+      showDests: false,
+      color: 'both' as const,
+      dests: undefined,
+      events: { after: undefined },
+    },
+  };
+}
+
 // track existing custom animations
 export function getCgConfig(store: GameStore) {
   /*
    * --- Reactive CG Config ---
    * Here we define a derived config to auto apply board updates with Svelte reactions.
    */
+  if (store.boardEditor) return getEditorConfig(store, store.boardEditor);
+
   // For AI and Puzzle movable should be kept as player color
 
   /*
@@ -185,6 +212,9 @@ export function getCgConfig(store: GameStore) {
     viewOnly: store.viewOnly,
     coordinates: store.getUserConfig.showCoordinates,
     turnColor: (store.turn === 'w' ? 'white' : 'black') as CgColor,
+    // Undo what editing the board turns off (see getEditorConfig)
+    autoCastle: true,
+    draggable: { deleteOnDropOff: false },
     premovable: {
       enabled: true,
     },
@@ -209,6 +239,7 @@ export function getCgConfig(store: GameStore) {
       select: (key: Key) => {
         handleSelect(key, store);
       },
+      change: undefined,
     },
     movable: {
       free: false,

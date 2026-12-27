@@ -60,7 +60,7 @@
     {
       label: 'Play Vs Engine',
       subtitle: 'Bishop and Knight Mate',
-      description: 'Engine cards can be made by pasting a FEN instead of a PGN into the PGN field',
+      description: 'Engine cards can be made with the "Engine card" button on an empty move list in the PGN editor, or by pasting a FEN instead of a PGN into the PGN field',
       pgn: '8/8/8/8/8/8/KB1k4/N7 w - - 0 1',
       boardMode: 'Puzzle' as BoardModes,
       configOverride: undefined,

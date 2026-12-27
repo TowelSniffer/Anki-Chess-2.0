@@ -73,8 +73,9 @@ function traverseMoves(moves: CustomPgnMove[], _isVariation = false): string {
   return result.trim();
 }
 
-// These point a note's cards at chapter indexes; they mean nothing in an extracted position
-const CARD_POINTER_TAGS = ['ClozeMap', 'StartChapter'];
+// These belong to the note or chapter a position is taken from, not to the new chapter: which
+// chapter each card opens, and whether it is an engine card
+const NOT_COPIED_TAGS = ['ClozeMap', 'StartChapter', 'EngineCard'];
 
 export function buildPositionPgn(game: CustomPgnGame, fen: string): string {
   // Build a PGN string with setup fen and no moves
@@ -82,7 +83,7 @@ export function buildPositionPgn(game: CustomPgnGame, fen: string): string {
   if (game.tags) {
     for (const [key, rawValue] of Object.entries(game.tags)) {
       // Skip existing FEN/SetUp to avoid conflicts, and skip internal tags
-      if (key === 'FEN' || key === 'SetUp' || key[0] === '_' || CARD_POINTER_TAGS.includes(key)) continue;
+      if (key === 'FEN' || key === 'SetUp' || key[0] === '_' || NOT_COPIED_TAGS.includes(key)) continue;
 
       const value = typeof rawValue === 'object' ? rawValue?.value : rawValue;
       if (value && typeof value === 'string') {
@@ -109,7 +110,7 @@ export function buildMovePgn(game: CustomPgnGame, move: CustomPgnMove): string {
   if (game.tags) {
     for (const [key, rawValue] of Object.entries(game.tags)) {
       // Skip existing FEN/SetUp to avoid conflicts, and skip internal tags
-      if (key === 'FEN' || key === 'SetUp' || key[0] === '_' || CARD_POINTER_TAGS.includes(key)) continue;
+      if (key === 'FEN' || key === 'SetUp' || key[0] === '_' || NOT_COPIED_TAGS.includes(key)) continue;
 
       const value = typeof rawValue === 'object' ? rawValue?.value : rawValue;
       if (value && typeof value === 'string') {

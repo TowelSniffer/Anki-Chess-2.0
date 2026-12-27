@@ -7,7 +7,7 @@
 
   const standardKeys = ['Event', 'Site', 'Date', 'Round', 'White', 'Black'];
 
-  const blocklist = ['messages', 'Result'];
+  const blocklist = ['messages', 'Result', 'EngineCard'];
 
   // Initialize with standard keys, pulling existing values from the store
   let formTags = $state<Record<string, string>>({});

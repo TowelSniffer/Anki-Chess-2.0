@@ -8,7 +8,7 @@
 - Built in configuration menu to design cards of many types.
   - Puzzle mode: Solve a tactic defined by a PGN.
   - Study mode: Play both sides of a given PGN.
-  - play FEN position vs AI.
+  - Engine cards: play a position against the engine. Mark an empty chapter as one in the PGN editor, or use a FEN as the PGN.
 - A [Companion Addon](https://ankiweb.net/shared/info/1300975327) that installs and updates the template, and adds editing and configuration tools
 
 ![Demo Gif](./Gifs/demo.gif)

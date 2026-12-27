@@ -10,7 +10,7 @@
   import { TimerStore } from '$stores/timerStore.svelte';
   import { userConfig } from '$stores/userConfig.svelte';
   import defaultConfig from '$anki/default_config.json';
-  import { isFen } from '$features/pgn/pgnParsing';
+  import { opensEngineCard } from '$features/pgn/pgnMulti';
 
   let {
     rawPgn,
@@ -42,7 +42,7 @@
     const isStudy = currentMode === 'Puzzle' && userConfig.opts.playBothSides;
     if (isStudy) currentMode = 'Study';
 
-    const isAi = currentMode !== 'Viewer' && isFen(getPgn);
+    const isAi = currentMode !== 'Viewer' && opensEngineCard(getPgn, chapterIdx);
     if (isAi) currentMode = 'AI';
     return currentMode;
   });

@@ -1,4 +1,4 @@
-import { getPgnTagValue, parsePGN } from '$features/pgn/pgnParsing';
+import { getPgnTagValue, isFen, parsePGN } from '$features/pgn/pgnParsing';
 import { isLegalPosition, openPosition } from '$features/chessJs/positions';
 import type { Move } from 'chess.js';
 import type { PgnPath } from '$Types/ChessStructs';
@@ -182,6 +182,19 @@ export function hasIllegalStart(pgn: string): boolean {
   return typeof fen === 'string' && !isLegalPosition(fen);
 }
 
+/** Marks a chapter that is played against the engine in review instead of having moves */
+export const ENGINE_CARD_TAG = 'EngineCard';
+
+export const isEngineChapter = (pgn: string) => getPgnTagValue(pgn, ENGINE_CARD_TAG) === true;
+
+/** True when a card's chapter is an engine card: marked in the editor, or a bare FEN as the PGN */
+export function opensEngineCard(rawPgn: string, chapterIdx: number): boolean {
+  if (isFen(rawPgn)) return true;
+  if (!rawPgn.includes(`[${ENGINE_CARD_TAG} `)) return false;
+  const games = splitGames(rawPgn);
+  return isEngineChapter(games[Math.min(Math.max(0, chapterIdx), games.length - 1)] ?? '');
+}
+
 type TagGetter = (tag: string) => string | null | undefined;
 
 const isValidPlayer = (name: string) =>
@@ -227,7 +240,7 @@ export function finalPosition(pgn: string): { fen: string; lastMove: string[] } 
   let last: Move | undefined;
   let chess = openPosition();
   try {
-    const setup = getPgnTagValue(pgn, 'FEN');
+    const setup = parsedPgn.tags?.FEN; // set for a bare FEN too
     if (setup) chess = openPosition(String(setup));
     for (const move of parsedPgn.moves) last = chess.move(move.notation.notation);
   } catch {
@@ -236,14 +249,16 @@ export function finalPosition(pgn: string): { fen: string; lastMove: string[] } 
   return { fen: chess.fen(), lastMove: last ? [last.from, last.to] : [] };
 }
 
-export function parseMultiPgn(rawText: string, defaultSection = 'Imported Games'): PlaylistItem[] {
-  // Split on standard PGN game termination markers followed by newlines and any new PGN tag
-  const finalGames = rawText
+/** Splits on standard PGN game termination markers followed by newlines and any new PGN tag */
+function splitGames(rawText: string): string[] {
+  return rawText
     .split(/(?<=(?:1-0|0-1|1\/2-1\/2|\*)\s*)\r?\n+(?=\s*\[[a-zA-Z]+)/g)
     .map(g => g.trim())
     .filter(Boolean);
+}
 
-  return finalGames.map((pgn) => {
+export function parseMultiPgn(rawText: string, defaultSection = 'Imported Games'): PlaylistItem[] {
+  return splitGames(rawText).map((pgn) => {
     const { fen, lastMove } = finalPosition(pgn);
 
     // Guarantee a strictly unique ID for Svelte DOM tracking to prevent D&D reconciliation bugs

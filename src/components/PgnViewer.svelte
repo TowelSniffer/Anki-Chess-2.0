@@ -13,6 +13,7 @@
   import IconSwords from '~icons/material-symbols/swords';
 
   import PgnViewer from './PgnViewer.svelte';
+  import EmptyChapterTools from './EmptyChapterTools.svelte';
   import NagEditorPopup from './uiUtility/NagEditorPopup.svelte';
   import TagEditorPopup from './uiUtility/TagEditorPopup.svelte';
   import lichessOpenings from '$assets/lichess_openings.json';
@@ -844,6 +845,10 @@
   </span>
 {:else}
   {@render sequenceContent()}
+{/if}
+
+{#if !isVariation && gameStore.canSetUpChapter}
+  <EmptyChapterTools />
 {/if}
 
 <!-- === 4. ABSOLUTE POPUPS === -->
