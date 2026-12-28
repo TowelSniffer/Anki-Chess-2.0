@@ -73,12 +73,14 @@ cg-container {
 
   coords {
     font-weight: bold;
+    /* 9px up to a 500px board (phones), then in step with it: 18px at 1000px */
+    font-size: max(9px, calc(var(--board-size, 0px) * 0.018)) !important; /* Overrides default 9px */
     opacity: 1 !important;
 
     coord {
       display: flex;
       transform: none !important; /* Kills the default translateY(39%) */
-      padding: 1px 4px;
+      padding: 0.11em 0.44em; /* 1px 4px at 9px */
     }
 
     &.ranks {
