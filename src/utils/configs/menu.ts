@@ -218,7 +218,7 @@ export function getOptionsData(
         }
       },
     },
-    {
+    (window as any).__EDITOR_PGN__ && {
       type: 'action',
       icon: IconCopy,
       label: 'load FEN/PGN from clipboard',
