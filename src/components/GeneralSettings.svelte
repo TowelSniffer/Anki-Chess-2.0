@@ -173,6 +173,7 @@
         syzygy_path: '',
         mcts_weights: '',
       });
+      activeEngineIdx = config.engines.length - 1; // show it, so its path is what gets set next
     }
   }
 
