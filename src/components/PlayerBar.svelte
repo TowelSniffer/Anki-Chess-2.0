@@ -5,20 +5,24 @@
   import IconKnight from '~icons/material-symbols/chess-knight';
   import IconPawn from '~icons/material-symbols/chess-pawn';
   import IconClock from '~icons/material-symbols/timer-outline';
+  import IconEngine from '~icons/material-symbols/developer-board-sharp'; // as on the engine button
+  import IconSaved from '~icons/material-symbols/description-outline';
 
   import type { GameStore } from '$stores/gameStore.svelte';
   import type { TimerStore } from '$stores/timerStore.svelte';
+  import type { EngineStore } from '$stores/engineStore.svelte';
   import type { MaterialRole } from '$features/chessJs/material';
   import { getContext } from 'svelte';
   import { materialDiff } from '$features/chessJs/material';
   import { playerInfo } from '$features/pgn/players';
+  import { readEval } from '$features/pgn/evalText';
 
   // The side of the board this bar is on: it shows the player of the colour there
   let { position }: { position: 'top' | 'bottom' } = $props();
 
   const gameStore = getContext<GameStore>('GAME_STORE');
   const timerStore = getContext<TimerStore>('TIMER_STORE');
-
+  const engineStore = getContext<EngineStore>('ENGINE_STORE');
 
   const ICONS = { q: IconQueen, r: IconRook, b: IconBishop, n: IconKnight, p: IconPawn };
 
@@ -45,6 +49,28 @@
     const total = Math.ceil(ms / 1000);
     return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
   }
+
+  // The evaluation of the position, in the top bar of the viewer: the engine's when it has one,
+  // otherwise the one saved in the PGN
+  const showEval = $derived(position === 'top' && gameStore.boardMode === 'Viewer');
+  const engineEval = $derived(showEval ? readEval(engineStore.getCachedEval(gameStore.fen)) : null);
+  const pgnEval = $derived.by(() => {
+    if (!showEval) return null;
+    const diag = gameStore.currentMove
+      ? gameStore.currentMove.commentDiag
+      : gameStore.rootGame?.gameComment;
+    return readEval(diag?.eval);
+  });
+  const evaluation = $derived(engineEval ?? pgnEval);
+  // Holds the place while the engine starts on a new position, so the bar doesn't jump
+  const evalPending = $derived(
+    showEval &&
+      !evaluation &&
+      engineStore.enabled &&
+      !engineStore.paused &&
+      gameStore.canAnalyse &&
+      !gameStore.isGameOver,
+  );
 
   const player = $derived(
     playerInfo(gameStore.rootGame?.tags as Record<string, unknown> | undefined, color),
@@ -94,6 +120,22 @@
       <span class="score">+{material.score}</span>
     {/if}
   </span>
+
+  {#if evaluation || evalPending}
+    <span
+      class="eval"
+      class:white-adv={evaluation?.side === 'w'}
+      class:black-adv={evaluation?.side === 'b'}
+      title={engineEval
+        ? `Evaluation by ${engineStore.getEngineName}`
+        : evaluation
+          ? 'Evaluation saved in the PGN'
+          : 'Evaluating...'}
+    >
+      {#if pgnEval && !engineEval}<IconSaved />{:else}<IconEngine />{/if}
+      <span class="eval-text">{evaluation?.text ?? '…'}</span>
+    </span>
+  {/if}
 
   {#if showClock}
     <span
@@ -187,6 +229,37 @@
 
     .score {
       margin-left: 0.15em;
+    }
+  }
+
+  .eval {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+    flex-shrink: 0;
+    margin-right: -0.3em;
+    padding: 0.15em 0.45em;
+    box-sizing: border-box;
+    border-radius: var(--border-radius-global);
+    background: var(--surface-primary);
+    color: var(--text-primary);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+
+    :global(svg) {
+      font-size: 1.15em;
+    }
+
+    .eval-text {
+      min-width: 2.6em; /* the usual scores keep the same width */
+      text-align: center;
+    }
+
+    &.white-adv {
+      color: var(--white-adv);
+    }
+    &.black-adv {
+      color: var(--black-adv);
     }
   }
 

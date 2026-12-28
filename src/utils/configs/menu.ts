@@ -308,7 +308,7 @@ export function getConfigMenuData(): MenuItem[] {
           type: 'toggle',
           label: 'Player Bars',
           tooltip:
-            'Show the players above and below the board, as on Lichess: title, name (NN when the PGN has none), rating, the result (on the back, so puzzles are not given away), and the pieces each side has more of with its points ahead. The material is counted from the pieces on the board, so it also works for puzzles.',
+            'Show the players above and below the board, as on Lichess: title, name (NN when the PGN has none), rating, the result (on the back, so puzzles are not given away), and the pieces each side has more of with its points ahead. The material is counted from the pieces on the board, so it also works for puzzles. On the back, the top bar also shows the evaluation: from the engine when it is on, otherwise the one saved in the PGN.',
           checked: userConfig.opts.playerBars,
           onToggle: () => setConfigBoolean('playerBars'),
         },
