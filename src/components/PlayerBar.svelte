@@ -36,6 +36,8 @@
     (timerStore.visible || finished !== null) && color === gameStore.playerColor[0],
   );
   const remaining = $derived(Math.max(0, finished ?? timerStore.remainingTime));
+  // Red for the last fifth of the time the puzzle started with (the Timer setting)
+  const isLow = $derived(remaining <= gameStore.getUserConfig.timer * 0.2);
 
   /** 1:05 above ten seconds; 9.43 below, so the last seconds are easy to follow */
   function formatClock(ms: number): string {
@@ -96,7 +98,7 @@
   {#if showClock}
     <span
       class="clock"
-      class:low={remaining < 10_000}
+      class:low={isLow}
       class:out={remaining === 0}
       class:stopped={finished !== null}
       title={finished !== null ? 'Time left when the puzzle ended' : 'Time left for this puzzle'}
