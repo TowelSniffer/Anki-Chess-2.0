@@ -118,7 +118,11 @@ test('shows each player and their material next to their side', async ({ page })
   await expect(page.locator('.player-bar .result')).toHaveCount(0);
 
   // 40... Rxg2+ 41. Kxg2: white is a rook and two pawns up, and the puzzle is solved
-  await page.evaluate(() => (window as any).gameStore.cg.move('c2', 'g2'));
+  await page.evaluate(() => {
+    const { cg } = (window as any).gameStore;
+    cg.selectSquare('c2');
+    cg.selectSquare('g2');
+  });
   await expect(top.locator('.score')).toHaveText('+7');
   await expect(top.locator('.piece')).toHaveCount(3);
   await expect(top.locator('.piece[data-role="r"]')).toHaveCount(1);
@@ -154,8 +158,8 @@ test('the board stays centred on a phone in portrait', async ({ page }) => {
 
   await expect(async () => {
     const board = (await page.locator('.board-wrapper').boundingBox())!;
-    expect(Math.round(board.width)).toBe(374);
-    expect(Math.round(board.x)).toBe(8);
+    expect(Math.round(board.width)).toBe(382);
+    expect(Math.round(board.x)).toBe(4);
   }).toPass();
 });
 

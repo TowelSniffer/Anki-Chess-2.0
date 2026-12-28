@@ -304,6 +304,15 @@ export class GameStore {
       this.cg?.set(this.boardConfig);
     });
 
+    // Chessground only adds or removes the coordinates when it redraws the whole board
+    $effect(() => {
+      const show = this.getUserConfig.showCoordinates;
+      const cg = this.cg;
+      if (!cg || show === !!cg.state.dom.elements.container.querySelector('coords')) return;
+      cg.set({ coordinates: show });
+      cg.redrawAll();
+    });
+
     // Keep the active playlist item's title/section in sync with live tag edits
     // (e.g. editing ChapterName or StudyName in the tag editor updates the sidebar)
     $effect(() => {
@@ -478,25 +487,6 @@ export class GameStore {
 
   get opponentColor(): CgColor {
     return this.playerColor === 'white' ? 'black' : 'white';
-  }
-
-  get playerName(): string {
-    const playerKey = this.playerColor.charAt(0).toUpperCase() + this.playerColor.slice(1);
-    const playerTag: string = this.rootGame?.tags?.[playerKey] || playerKey;
-
-    const overide = this.getUserConfig.userName && playerTag.toLowerCase() === this.playerColor;
-
-    return overide ? this.getUserConfig.userName : playerTag;
-  }
-
-  get opponentName(): string {
-    if (this.boardMode === 'AI') return this.engineStore?.getEngineName || 'Engine';
-
-    const playerKey = this.opponentColor.charAt(0).toUpperCase() + this.opponentColor.slice(1);
-    const playerTag: string = this.rootGame?.tags?.[playerKey] || playerKey;
-    if (this.boardMode === 'Puzzle')
-      return playerTag.toLowerCase() === this.opponentColor ? 'Puzzle' : playerTag;
-    return playerTag;
   }
 
   get orientation(): CgColor {
@@ -1071,6 +1061,9 @@ export class GameStore {
     let mirrorState = 'original';
     if (this.getUserConfig.mirror && this.boardMode !== 'Viewer') {
       mirrorState = assignMirrorState(parsedFen);
+      // Tests pick the state; positions that can't be mirrored still stay as they are
+      const forced = import.meta.env.DEV && (window as any).DEV_OVERRIDES?.mirrorState;
+      if (forced && !parsedFen.split(' ')[2].match(/[KQkq]/)) mirrorState = forced;
       this.#storage.set('chess_mirrorState', `${mirrorState}`);
     }
     mirrorPGN(parsedPgn, this.#storage.mirrorState);
@@ -1170,11 +1163,6 @@ export class GameStore {
     } else if (this.boardMode === 'AI') {
       startAiGame(this);
     }
-    // Redraw to fix piece alignment bugs when changing UI elements
-    // FIXME add playwright test here for changing to viewer
-    requestAnimationFrame(() => {
-      this.cg?.redrawAll();
-    });
   }
 
   customAnimation(animation: { preFen: string | null; animate: boolean; postFen?: string }): void {
@@ -1427,33 +1415,19 @@ export class GameStore {
     // Initialize Chessground
     this.cg = Chessground(node, { fen: this.fen, ...this.boardConfig });
 
-    // Observing body to catch shifts from ANY sibling or parent
-    const root = document.body;
-
-    let redrawTimeout: ReturnType<typeof setTimeout>;
-
-    const observer = new ResizeObserver(() => {
-      // Clear previous attempt if a new shift is detected
-      clearTimeout(redrawTimeout);
-
-      // Use rAF to wait for the paint, then a small debounce to let it "settle"
-      requestAnimationFrame(() => {
-        redrawTimeout = setTimeout(() => {
-          this.cg?.redrawAll();
-          if (import.meta.env.DEV) console.log('Board coordinates recalibrated');
-        }, 100);
-      });
-    });
+    // Chessground follows the board's size by itself, but it also remembers where the board is
+    // on screen, and nothing reports a move without a resize. So forget that as a tap starts
+    // (capture: before Chessground reads it), and it is measured again for that tap.
+    const forgetPosition = () => this.cg?.state.dom.bounds.clear();
+    node.addEventListener('pointerdown', forgetPosition, { capture: true });
 
     // Automatically routes multi-PGN strings into the cache and handles post-load scripts.
     // Open on the card's own chapter (StartChapter / ClozeMap), not whichever chapter is first.
     this.loadFromRawString(this.#getPgn(), this.#getChapterIdx());
 
-    observer.observe(root);
-
     return {
       destroy: () => {
-        observer.disconnect(); // Cleanup to prevent memory leaks
+        node.removeEventListener('pointerdown', forgetPosition, { capture: true });
         this.cg?.destroy();
         this.cg = undefined; // IMMEDIATELY sever the connection
       },
@@ -1613,9 +1587,10 @@ export class GameStore {
 
             const curWinChance = this.engineStore.getCachedWinChance(move.after);
             const prevWinChance = this.engineStore.getCachedWinChance(move.before);
-            if (curWinChance && prevWinChance) {
+            // 0 is a real chance: being mated
+            if (curWinChance !== undefined && prevWinChance !== undefined) {
               const nag = classifyMove(prevWinChance, curWinChance);
-              if (!move.nag.includes(nag)) move.nag.push(nag);
+              if (nag && !move.nag.includes(nag)) move.nag.push(nag);
             }
           } else if (this.rootGame) {
             this.rootGame.gameComment ??= {};
@@ -1794,8 +1769,10 @@ export class GameStore {
     const isGame = !Array.isArray(game);
     if (isGame && game.tags) {
       const rootEvalStr = this.engineStore.getCachedEval(this.startFen);
-      game.gameComment ??= {};
-      game.gameComment.eval = rootEvalStr;
+      if (rootEvalStr) {
+        game.gameComment ??= {};
+        game.gameComment.eval = rootEvalStr;
+      }
     }
 
     const moves = isGame ? game.moves : game;

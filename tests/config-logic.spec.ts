@@ -43,7 +43,8 @@ for (const playBothSides of booleanStates) {
       // Trigger a move in the browser
       await page.evaluate(() => {
         const store = (window as any).gameStore;
-        store.cg.move('e2', 'e4');
+        store.cg.selectSquare('e2');
+        store.cg.selectSquare('e4');
       });
 
       const movableColor = await page.evaluate(() => {
@@ -79,7 +80,8 @@ for (const storePath of booleanStates) {
       // 1. Run browser logic and return the result to Node
       const storedPath = await page.evaluate(() => {
         const store = (window as any).gameStore;
-        store.cg.move('e2', 'e4');
+        store.cg.selectSquare('e2');
+        store.cg.selectSquare('e4');
         (window as any).updateChessMode('Viewer');
         return store.currentPathKey;
       });
@@ -98,32 +100,38 @@ for (const storePath of booleanStates) {
 for (const strictScoring of booleanStates) {
   test(`evaluates puzzleScore for strictScoring: ${strictScoring} on mistake`, async ({ page }) => {
     await page.addInitScript(
-      ({ strictScoring }) => {
-        (window as any).USER_CONFIG = { strictScoring: strictScoring, timer: 0 };
-        (window as any).DEV_OVERRIDES = { boardMode: 'Puzzle' };
+      ({ strictScoring, mockPgn }) => {
+        // A handicap above 1 leaves room for a wrong move without failing the puzzle outright
+        (window as any).USER_CONFIG = { strictScoring, handicap: 3, timer: 0, mirror: false };
+        (window as any).DEV_OVERRIDES = { boardMode: 'Puzzle', pgn: mockPgn };
       },
-      { strictScoring },
+      { strictScoring, mockPgn: '1. e4 *' },
     );
 
     await page.goto('/', { waitUntil: 'commit' });
+    await expect.poll(() => page.evaluate(() => !!(window as any).gameStore?.cg)).toBe(true);
 
+    const play = (from: string, to: string) =>
+      page.evaluate(
+        ([from, to]) => {
+          const { cg } = (window as any).gameStore;
+          cg.selectSquare(from);
+          cg.selectSquare(to);
+        },
+        [from, to],
+      );
+    const store = (key: string) => page.evaluate((key) => (window as any).gameStore[key], key);
+
+    await play('a2', 'a3'); // wrong
+    await expect.poll(() => store('hasMadeMistake')).toBe(true);
     await expect(async () => {
-      const score = await page.evaluate(() => {
-        const store = (window as any).gameStore;
-
-        // Simulate a user mistake directly on the live object in the browser
-        store.hasMadeMistake = true;
-
-        return store.puzzleScore;
-      });
-
-      if (strictScoring) {
-        expect(score).toBe('fail');
-      } else {
-        // If not strict, it shouldn't fail immediately just from a mistake flag
-        expect(score).toBeNull();
-      }
+      await play('e2', 'e4'); // solves it, once the wrong move has been taken back
+      expect(await store('isPuzzleComplete')).toBe(true);
     }).toPass();
+
+    const score = () => store('puzzleScore');
+    if (strictScoring) await expect.poll(score).toBe('fail');
+    else await expect.poll(score).toMatch(/^(pass|perfect)$/);
   });
 }
 
@@ -152,6 +160,7 @@ test('prevents mirror on PGNs with castling rights (castlePgn)', async ({ page }
 test('auto-detects AI mode and sets movable color from FEN (aiPgn)', async ({ page }) => {
   await page.addInitScript(
     ({ mockFen }) => {
+      (window as any).USER_CONFIG = { mirror: false }; // mirroring can swap the colours
       (window as any).DEV_OVERRIDES = {
         pgn: mockFen,
         boardMode: 'Puzzle', // GameProvider should override this to 'AI'
@@ -183,7 +192,7 @@ for (const aiEval of booleanStates) {
   test(`toggles analysisMode class for aiEval: ${aiEval}`, async ({ page }) => {
     await page.addInitScript(
       ({ mockFen, aiEval }) => {
-        (window as any).USER_CONFIG = { aiEval: aiEval };
+        (window as any).USER_CONFIG = { aiEval: aiEval, mirror: false };
         (window as any).DEV_OVERRIDES = {
           pgn: mockFen,
           boardMode: 'Puzzle',
@@ -301,7 +310,7 @@ for (const flipBoard of booleanStates) {
       await page.addInitScript(
         ({ mockState, mockPgn, isFlipped }) => {
           // Pass the dynamic flipBoard state
-          (window as any).USER_CONFIG = { mirror: true, timer: 10, flipBoard: isFlipped };
+          (window as any).USER_CONFIG = { mirror: true, timer: 10, flipPgn: isFlipped };
 
           (window as any).DEV_OVERRIDES = {
             boardMode: 'Puzzle',

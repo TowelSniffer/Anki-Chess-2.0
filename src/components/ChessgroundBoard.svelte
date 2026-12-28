@@ -15,6 +15,7 @@
   const engineStore = getContext<EngineStore>('ENGINE_STORE');
   const timerStore = getContext<TimerStore>('TIMER_STORE');
   import { spriteSheetImages } from '$utils/toolkit/importAssets';
+  import { winChance } from '$features/pgn/evalText';
 
   // Map logical strings for border, divider and flash
   const THEME_COLORS: Record<string, string> = {
@@ -137,9 +138,9 @@
           : 0;
     } else {
       // Standard: "[%eval 0.35]"
-      // Centipawns: Convert to ~Win % using logistic curve
+      // Centipawns: the same conversion as the engine's scores
       const cp = parseFloat(evMatch) * 100;
-      noarmalisedPercent = 50 + 50 * Math.tanh(cp / 290);
+      noarmalisedPercent = winChance(cp);
       noarmalisedPercent =
         gameStore.orientation === 'white' ? 100 - noarmalisedPercent : noarmalisedPercent;
     }
@@ -150,15 +151,21 @@
 
   let cachedEval: number = 50;
   const visualDivider: number = $derived.by(() => {
-    const isEngineEval = isViewerMode && engineStore.engineAnalysis.has(gameStore.fen);
+    const showsEngine = isViewerMode || isAiEval;
+    const isEngineEval = showsEngine && engineStore.engineAnalysis.has(gameStore.fen);
     const isTimerMode = timerBarActive;
     const isPgnEval = !engineStore.enabled && typeof diagEval === 'number';
 
     if (isTimerMode) {
       // A) Timer percent
       return timerStore.percent;
+    } else if (gameStore.isCheckmate) {
+      // B) The game is over: the engine has no move to score here
+      cachedEval = gameStore.turn === gameStore.orientation[0] ? 100 : 0;
+    } else if (gameStore.isDraw) {
+      cachedEval = 50;
     } else if (isEngineEval) {
-      // B) Engine eval
+      // C) Engine eval
       const lines = engineStore.engineAnalysis.get(gameStore.fen)?.lines ?? [];
       const bestLine = lines.find((l) => l.id === 1);
 
@@ -173,11 +180,9 @@
       }
       cachedEval = evalPercent;
     } else if (isPgnEval) {
-      // C) %eval PGN diag
+      // D) %eval PGN diag
       cachedEval = diagEval;
-    } else if (gameStore.isCheckmate) {
-      cachedEval = gameStore.turn === gameStore.orientation[0] ? 100 : 0;
-    } else if (isViewerMode && engineStore.enabled) {
+    } else if (showsEngine && engineStore.enabled) {
       // The engine has nothing for this position: it hasn't reported yet (just after a
       // move), or it is paused and never analysed it. Use the eval saved on the move if
       // there is one, otherwise keep the bar where it is rather than dropping to the middle.

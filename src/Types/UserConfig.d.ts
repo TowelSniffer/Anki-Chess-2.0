@@ -35,9 +35,6 @@ export interface UserConfigOpts {
   batchEngineIndex: number;
   /** Seconds per move for Analyse PGN (and the tree builder's default) */
   batchMoveTime: number;
-  addonEngineAiIndex: number;
-  userName: string;
   shortcuts: boolean;
   webInspector: boolean;
-  injectDom: boolean;
 }

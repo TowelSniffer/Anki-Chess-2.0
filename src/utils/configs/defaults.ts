@@ -1,6 +1,6 @@
 import type { BoardModes } from '$Types/ChessStructs';
 
-if (import.meta.env.DEV) (window as any).USER_CONFIG = {
+if (import.meta.env.DEV) (window as any).USER_CONFIG ??= {
   "flipPgn": false,
   "mirror": true,
   "showDests": true,
@@ -34,11 +34,8 @@ if (import.meta.env.DEV) (window as any).USER_CONFIG = {
   "playerBars": true,
   "batchEngineIndex": -2,
   "batchMoveTime": 0.4,
-  "addonEngineAiIndex": -1,
-  "userName": "TowelSniffer",
   "shortcuts": true,
   "webInspector": false,
-  "injectDom": true,
 };
 
 const overrides = typeof window !== 'undefined' ? (window as any).DEV_OVERRIDES || {} : {};

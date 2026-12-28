@@ -542,13 +542,13 @@
       {#if tags.White && tags.Black}
         <span class="tag-players">
           <span style:color="var(--white-adv)">
-            {gameStore.playerName}
+            {tags.White}
           </span>
           <span class="md-small">
             <IconSwords />
           </span>
           <span style:color="var(--black-adv)">
-            {gameStore.opponentName}
+            {tags.Black}
           </span>
         </span>
         {#if formattedResult}

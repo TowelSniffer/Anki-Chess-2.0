@@ -1,4 +1,4 @@
-import type { CustomPgnGame } from '$Types/ChessStructs';
+import type { CustomPgnGame, CustomPgnMove } from '$Types/ChessStructs';
 import { DEFAULT_POSITION } from 'chess.js';
 import { openPosition } from '$features/chessJs/positions';
 import { parse } from '@mliebelt/pgn-parser';
@@ -35,6 +35,15 @@ export function getPgnTagValue(pgn: string, tagName: string): string | boolean |
     if (value.toLowerCase() === 'false') return false;
 
     return value;
+}
+
+/** The parser gives "0.3" as a number but "+0.3" as text. Evals are text everywhere else. */
+function evalsAsText(diag: { eval?: unknown } | undefined, moves: CustomPgnMove[] = []) {
+  if (typeof diag?.eval === 'number') diag.eval = String(diag.eval);
+  for (const move of moves) {
+    evalsAsText(move.commentDiag);
+    for (const variation of move.variations ?? []) evalsAsText(undefined, variation);
+  }
 }
 
 export function parsePGN(rawPgn: string): ParsedObject {
@@ -81,6 +90,7 @@ export function parsePGN(rawPgn: string): ParsedObject {
     console.warn(errorMsg);
   }
   if (parsed) {
+    evalsAsText(parsed.gameComment, parsed.moves);
     parsed.tags ??= {};
     parsed.tags.White = parsed.tags.White ?? 'White'
     parsed.tags.Black = parsed.tags.Black ?? 'Black';

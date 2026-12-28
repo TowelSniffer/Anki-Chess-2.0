@@ -1,3 +1,4 @@
+import { winChance as cpWinChance } from '$features/pgn/evalText';
 import type { CustomShape } from '$Types/ChessStructs';
 import type { UserConfigOpts } from '$Types/UserConfig';
 import type { BoardModes } from '$Types/ChessStructs';
@@ -10,11 +11,6 @@ import pkg from '../../package.json';
 const sfVersion = pkg.dependencies.stockfish.replace(/[^0-9.]/g, '');
 const stockfishLiteSingleUrl = `/_chessRs-stockfish-${sfVersion}-lite-single.js`;
 const stockfishAsmUrl = `/_chessRs-stockfish-${sfVersion}-asm.js`;
-
-function convertCpToWinPercentage(cp: number): number {
-  const probability = 1 / (1 + Math.pow(10, -cp / 400));
-  return probability * 100;
-}
 
 export interface AnalysisScore {
   uci: string;
@@ -1030,6 +1026,8 @@ export class EngineStore {
         // Send as a single payload to bypass Anki bridge drops
         this.#sendUci(combinedCmds.join('\n'));
       } else {
+        // The worker outlives the card: a game against it would leave its strength limited
+        this.#sendUci('setoption name UCI_LimitStrength value false');
         this.#sendUci('isready');
       }
       return;
@@ -1135,7 +1133,7 @@ export class EngineStore {
         winChance = sideToMoveWins ? 100 : 0;
       } else if (cpIdx > -1 && parts[cpIdx + 1]) {
         scoreRaw = parseInt(parts[cpIdx + 1], 10);
-        winChance = convertCpToWinPercentage(scoreRaw);
+        winChance = cpWinChance(scoreRaw);
       }
 
       // We normalise to white POV

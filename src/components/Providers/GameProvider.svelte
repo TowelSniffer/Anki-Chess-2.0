@@ -97,6 +97,7 @@
 
   // Set Stores in context so child components can access them
   setContext('GAME_STORE', gameStore);
+  if (import.meta.env.DEV) (window as any).gameStore = gameStore;
   setContext('ENGINE_STORE', engineStore);
   setContext('TIMER_STORE', timerStore);
 

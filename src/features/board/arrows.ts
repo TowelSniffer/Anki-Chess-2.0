@@ -1,3 +1,4 @@
+import { winChance } from '$features/pgn/evalText';
 import type { Square } from 'chess.js';
 import type {
   CustomShapeBrushes,
@@ -134,13 +135,10 @@ function createShape(
         text: `#${mateColour}${text}`,
         fill: fill,
       }
-    } else if (evalNum) {
+    } else if (move.commentDiag?.eval && !Number.isNaN(evalNum)) {
       const cp = evalNum * 100;
-      let winChance = 50 + 50 * Math.tanh(cp / 290);
-
-      winChance = move.turn === 'w' ? winChance : 100 - winChance;
       label = {
-        text: `${winChance.toFixed(0)}%`,
+        text: `${winChance(move.turn === 'w' ? cp : -cp).toFixed(0)}%`,
         fill: fill,
       }
     }

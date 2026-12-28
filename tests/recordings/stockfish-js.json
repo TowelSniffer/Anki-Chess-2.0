@@ -1,0 +1,665 @@
+{
+ "kind": "stockfish-js",
+ "id": "id name Stockfish 18 Lite WASM",
+ "searches": [
+  {
+   "position": "position startpos",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp 7 nodes 89 nps 22250 hashfull 0 time 4 pv d2d4",
+     "info depth 1 seldepth 2 multipv 2 score cp -1 nodes 89 nps 17800 hashfull 0 time 5 pv e2e4",
+     "info depth 1 seldepth 2 multipv 3 score cp -6 nodes 89 nps 17800 hashfull 0 time 5 pv e2e3"
+    ],
+    [
+     "info depth 2 seldepth 3 multipv 1 score cp 34 nodes 166 nps 33200 hashfull 0 time 5 pv d2d4",
+     "info depth 2 seldepth 3 multipv 2 score cp 21 nodes 166 nps 33200 hashfull 0 time 5 pv e2e4",
+     "info depth 2 seldepth 3 multipv 3 score cp 14 nodes 166 nps 33200 hashfull 0 time 5 pv e2e3"
+    ],
+    [
+     "info depth 16 seldepth 32 multipv 1 score cp 42 nodes 448047 nps 1172897 hashfull 147 time 382 pv e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 c5d4 c3d4 g8e7 b1a3 b8c6 a3c2 e7f5 g1f3 f8e7",
+     "info depth 16 seldepth 30 multipv 2 score cp 19 nodes 448047 nps 1172897 hashfull 147 time 382 pv g1f3 g8f6 e2e3 e7e6 c2c4 f8e7 d2d4 d7d5 f1e2 e8g8 e1g1 d5c4 e2c4 c7c5 d4c5",
+     "info depth 16 seldepth 29 multipv 3 score cp 17 nodes 448047 nps 1172897 hashfull 147 time 382 pv e2e3 g8f6 d2d4 e7e6 c2c4 d7d5 g1f3 f8e7 f1e2 d5c4 e1g1 b7b5"
+    ],
+    [
+     "info depth 17 seldepth 35 multipv 1 score cp 42 nodes 687581 nps 1171347 hashfull 232 time 587 pv e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 c5d4 c3d4 g8e7 b1a3 e7f5 a3c2 c8d7 f1d3 c6b4 c2b4 f8b4 c1d2 b4d2 d1d2 d8b6 d3f5 e6f5 e1g1 e8g8 f1e1 h7h6 a1c1",
+     "info depth 17 seldepth 30 multipv 2 score cp 33 nodes 687581 nps 1171347 hashfull 232 time 587 pv g1f3 d7d5 d2d4 e7e6 c2c4 g8f6 g2g3 c7c5 c4d5 c5d4 d1d4 e6d5 f1g2 b8c6 d4a4 f8c5 e1g1",
+     "info depth 17 seldepth 25 multipv 3 score cp 27 nodes 687581 nps 1171347 hashfull 232 time 587 pv d2d4 d7d5 c2c4 e7e6 g1f3 g8f6 g2g3 c7c5 c4d5 c5d4 d5e6 c8e6 f3d4 e6d5 f2f3"
+    ]
+   ],
+   "end": [
+    "info depth 18 seldepth 37 multipv 1 score cp 35 lowerbound nodes 842407 nps 1168386 hashfull 281 time 721 pv e2e4",
+    "info depth 17 seldepth 30 multipv 2 score cp 33 nodes 842407 nps 1168386 hashfull 281 time 721 pv g1f3 d7d5 d2d4 e7e6 c2c4 g8f6 g2g3 c7c5 c4d5 c5d4 d1d4 e6d5 f1g2 b8c6 d4a4 f8c5 e1g1",
+    "info depth 17 seldepth 25 multipv 3 score cp 27 nodes 842407 nps 1168386 hashfull 281 time 721 pv d2d4 d7d5 c2c4 e7e6 g1f3 g8f6 g2g3 c7c5 c4d5 c5d4 d5e6 c8e6 f3d4 e6d5 f2f3",
+    "bestmove e2e4 ponder e7e6"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e4",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 5 multipv 1 score cp -24 nodes 89 nps 89000 hashfull 0 time 1 pv g8f6",
+     "info depth 1 seldepth 4 multipv 2 score cp -30 nodes 89 nps 89000 hashfull 0 time 1 pv d7d5 e4d5 d8d5",
+     "info depth 1 seldepth 2 multipv 3 score cp -37 nodes 89 nps 89000 hashfull 0 time 1 pv e7e6"
+    ],
+    [
+     "info depth 2 seldepth 8 multipv 1 score cp -36 nodes 478 nps 478000 hashfull 0 time 1 pv e7e6 d2d4 d7d5 b1c3",
+     "info depth 2 seldepth 3 multipv 2 score cp -43 nodes 478 nps 478000 hashfull 0 time 1 pv e7e5 g1f3",
+     "info depth 2 seldepth 3 multipv 3 score cp -46 nodes 478 nps 478000 hashfull 0 time 1 pv c7c5"
+    ],
+    [
+     "info depth 15 seldepth 28 multipv 1 score cp -30 nodes 288015 nps 1142916 hashfull 94 time 252 pv e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 d7c6 d1d8 e8d8 f2f3 c8e6 c1e3 f8e7 b1d2 f6d7",
+     "info depth 15 seldepth 33 multipv 2 score cp -32 nodes 288015 nps 1138399 hashfull 94 time 253 pv e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 c8d7 f1e2 g8e7 d4c5 e7g6 b2b4 c6e5",
+     "info depth 15 seldepth 24 multipv 3 score cp -40 nodes 288015 nps 1138399 hashfull 94 time 253 pv c7c6 d2d4 d7d5 e4e5 c8f5 c2c4 e7e6 b1c3 g8e7 g1f3 f5g6 h2h4 h7h5 f1d3 g6d3 d1d3 d5c4 d3c4 e7f5 e1g1 f5h4 f3h4 d8h4"
+    ],
+    [
+     "info depth 16 seldepth 32 multipv 1 score cp -34 nodes 612992 nps 1118598 hashfull 215 time 548 pv e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 d7c6 d1d8 e8d8 f2f3 c8e6 c1e3 d8c8",
+     "info depth 16 seldepth 30 multipv 2 score cp -41 nodes 612992 nps 1118598 hashfull 215 time 548 pv c7c6 d2d4 d7d5 e4e5 c8f5 h2h4 h7h6 a2a4 e7e6 g1f3 a7a6 c1e3 f5h7 f1e2",
+     "info depth 16 seldepth 30 multipv 3 score cp -47 nodes 612992 nps 1118598 hashfull 215 time 548 pv e7e6 d2d4 d7d5 b1c3 g8f6 e4e5 f6d7 f2f4 c7c5 g1f3 c5d4 f3d4 f8c5 c1e3 b8c6 d1d2 e8g8 g2g4"
+    ]
+   ],
+   "end": [
+    "info depth 17 seldepth 32 multipv 1 score cp -36 nodes 811991 nps 1126201 hashfull 282 time 721 pv e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 d7c6 d1d8 e8d8 f2f3 c8e6 c1e3 f6d7 b1d2 a7a5 d2b3 e6b3 a2b3 f8c5 e3c5 d7c5",
+    "info depth 17 seldepth 28 multipv 2 score cp -42 lowerbound nodes 811991 nps 1126201 hashfull 282 time 721 pv c7c6",
+    "info depth 16 seldepth 30 multipv 3 score cp -47 nodes 811991 nps 1126201 hashfull 282 time 721 pv e7e6 d2d4 d7d5 b1c3 g8f6 e4e5 f6d7 f2f4 c7c5 g1f3 c5d4 f3d4 f8c5 c1e3 b8c6 d1d2 e8g8 g2g4",
+    "bestmove e7e5 ponder g1f3"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e4 e7e5",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 5 multipv 1 score cp 36 nodes 113 nps 113000 hashfull 0 time 1 pv g1f3",
+     "info depth 1 seldepth 4 multipv 2 score cp 25 nodes 113 nps 113000 hashfull 0 time 1 pv b1c3",
+     "info depth 1 seldepth 4 multipv 3 score cp 21 nodes 113 nps 113000 hashfull 0 time 1 pv d2d4 e5d4 d1d4"
+    ],
+    [
+     "info depth 2 seldepth 3 multipv 1 score cp 36 nodes 609 nps 609000 hashfull 0 time 1 pv g1f3 b8c6",
+     "info depth 2 seldepth 18 multipv 2 score cp 33 nodes 609 nps 609000 hashfull 0 time 1 pv b1c3 b8c6",
+     "info depth 2 seldepth 4 multipv 3 score cp 21 nodes 609 nps 609000 hashfull 0 time 1 pv g1e2"
+    ],
+    [
+     "info depth 15 seldepth 19 multipv 1 score cp 38 nodes 509068 nps 1101878 hashfull 152 time 462 pv g1f3 g8f6 f3e5 d7d6 e5f3 f6e4 d2d4 d6d5 f1d3 c7c6 e1g1 f8d6 d3e4 d5e4 f3g5 f7f5 d1h5 g7g6",
+     "info depth 15 seldepth 27 multipv 2 score cp 22 nodes 509068 nps 1101878 hashfull 152 time 462 pv b1c3 b8c6 g1f3 g8f6 d2d4 e5d4 f3d4 f8b4 d4c6 b7c6 f1d3 e8g8 e1g1 d7d5 e4d5 c6d5 c1g5 c7c6 d1f3 f8e8 c3e2 b4e7 e2d4 c8g4",
+     "info depth 15 seldepth 27 multipv 3 score cp 16 nodes 509068 nps 1099498 hashfull 152 time 463 pv d2d4 e5d4 d1d4 b8c6 d4e3 g8f6 b1c3 f8e7 f1c4 c6b4 e3e2 e8g8 g1f3 d7d5 e4d5 f8e8 e1g1"
+    ],
+    [
+     "info depth 16 seldepth 29 multipv 1 score cp 39 nodes 738514 nps 1105559 hashfull 233 time 668 pv g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 d7c6 d1d8 e8d8 f2f3 c8e6 b1d2 a7a5 d2b3 a5a4 b3d4 e6d7 c1e3 a4a3 e1c1 a3b2 c1b2",
+     "info depth 16 seldepth 29 multipv 2 score cp 25 nodes 738514 nps 1105559 hashfull 233 time 668 pv b1c3 b8c6 g1f3 g8f6 d2d4 e5d4 f3d4 f8b4 d4c6 b7c6 f1d3 e8g8 e1g1 f8e8 c1g5 h7h6 g5h4 g7g5 h4g3 b4c3 b2c3 f6e4 d1h5 d8f6 g3c7",
+     "info depth 16 seldepth 32 multipv 3 score cp 6 nodes 738514 nps 1105559 hashfull 233 time 668 pv f1c4 g8f6 b1c3 f8b4 g1f3 b4c3 d2c3 d7d6 f3g5 e8g8"
+    ]
+   ],
+   "end": [
+    "info depth 17 seldepth 20 multipv 1 score cp 39 nodes 793901 nps 1101110 hashfull 253 time 721 pv g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 d7c6 d1d8 e8d8 f2f3 c8e6 b1d2 a7a5 d2b3 a5a4 b3d4 e6d7 c1e3",
+    "info depth 17 seldepth 29 multipv 2 score cp 27 lowerbound nodes 793901 nps 1101110 hashfull 253 time 721 pv b1c3",
+    "info depth 16 seldepth 32 multipv 3 score cp 6 nodes 793901 nps 1101110 hashfull 253 time 721 pv f1c4 g8f6 b1c3 f8b4 g1f3 b4c3 d2c3 d7d6 f3g5 e8g8",
+    "bestmove g1f3 ponder b8c6"
+   ]
+  },
+  {
+   "position": "position fen r3k3/ppp2ppp/8/8/8/8/PPP2PPP/1N2K3 w - - 0 1",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp -439 nodes 54 nps 54000 hashfull 0 time 1 pv b1c3",
+     "info depth 1 seldepth 2 multipv 2 score cp -447 nodes 54 nps 54000 hashfull 0 time 1 pv g2g3",
+     "info depth 1 seldepth 2 multipv 3 score cp -472 nodes 54 nps 54000 hashfull 0 time 1 pv a2a4"
+    ],
+    [
+     "info depth 2 seldepth 3 multipv 1 score cp -358 nodes 114 nps 114000 hashfull 0 time 1 pv b1c3 f7f5",
+     "info depth 2 seldepth 3 multipv 2 score cp -388 nodes 114 nps 114000 hashfull 0 time 1 pv g2g3 c7c6",
+     "info depth 2 seldepth 3 multipv 3 score cp -393 nodes 114 nps 114000 hashfull 0 time 1 pv a2a4 c7c6"
+    ],
+    [
+     "info depth 15 seldepth 22 multipv 1 score cp -438 nodes 406425 nps 1227870 hashfull 162 time 331 pv e1e2 a8d8 b1a3 e8d7 a3c4 g7g6 e2f1 d7e8 f1e1 b7b6",
+     "info depth 15 seldepth 23 multipv 2 score cp -441 nodes 406425 nps 1227870 hashfull 162 time 331 pv b1d2 a8d8 d2c4 e8d7 e1f1 d8e8 a2a3 d7c8 c4e3 e8d8 e3c4 c8d7",
+     "info depth 15 seldepth 17 multipv 3 score cp -442 nodes 406425 nps 1227870 hashfull 162 time 331 pv b1a3 e8d7 e1f1 a8d8 a3c4 g7g6 c4e5 d7e8 e5c4 f7f6"
+    ],
+    [
+     "info depth 16 seldepth 27 multipv 1 score cp -432 nodes 760774 nps 1219189 hashfull 301 time 624 pv b1d2 a8d8 a2a4 e8d7 e1f1 d7c8 f1e2 d8d6 b2b3 d6h6 h2h3 h6e6 e2d3 e6d6 d3e3 h7h6",
+     "info depth 16 seldepth 30 multipv 2 score cp -432 nodes 760774 nps 1219189 hashfull 301 time 624 pv a2a4 a8d8 b1a3 f7f6 e1f1 e8d7 f1e2 b7b6",
+     "info depth 16 seldepth 21 multipv 3 score cp -442 nodes 760774 nps 1219189 hashfull 301 time 624 pv e1e2 a8d8 b2b3 d8d5 b1d2 d5c5 d2c4 c5c6 c4e3"
+    ]
+   ],
+   "end": [
+    "info depth 17 seldepth 20 multipv 1 score cp -430 nodes 879287 nps 1219538 hashfull 355 time 721 pv b1d2 a8d8 a2a4 e8d7 e1f1 d8e8 d2c4 g7g6 a4a5 d7c8 c4e3 e8e6 f1e2",
+    "info depth 17 seldepth 22 multipv 2 score cp -433 nodes 879287 nps 1219538 hashfull 355 time 721 pv a2a4 e8d7 e1f1 a8d8 b1a3 c7c6 f1e2 d8e8 e2f1 d7c7 a4a5 e8d8 f1e2 d8d5 a3c4",
+    "info depth 16 seldepth 21 multipv 3 score cp -442 nodes 879287 nps 1219538 hashfull 355 time 721 pv e1e2 a8d8 b2b3 d8d5 b1d2 d5c5 d2c4 c5c6 c4e3",
+    "bestmove b1d2 ponder a8d8"
+   ]
+  },
+  {
+   "position": "position fen r3k3/ppp2ppp/8/8/8/8/PPP2PPP/1N2K3 b - - 0 1",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp 445 nodes 54 nps 54000 hashfull 0 time 1 pv a8d8",
+     "info depth 1 seldepth 2 multipv 2 score cp 405 nodes 54 nps 54000 hashfull 0 time 1 pv e8f8",
+     "info depth 1 seldepth 2 multipv 3 score cp 390 nodes 54 nps 54000 hashfull 0 time 1 pv e8d7"
+    ],
+    [
+     "info depth 2 seldepth 3 multipv 1 score cp 445 nodes 203 nps 203000 hashfull 0 time 1 pv e8f8",
+     "info depth 2 seldepth 3 multipv 2 score cp 443 nodes 203 nps 203000 hashfull 0 time 1 pv a8d8 e1e2",
+     "info depth 2 seldepth 10 multipv 3 score cp 441 nodes 203 nps 203000 hashfull 0 time 1 pv e8d7 e1f1 a8d8 b1d2 d7c8 d2c4"
+    ],
+    [
+     "info depth 15 seldepth 25 multipv 1 score cp 442 nodes 265604 nps 1241140 hashfull 98 time 214 pv a8d8 b1d2 d8d6 d2c4 d6e6 c4e3 e6a6",
+     "info depth 15 seldepth 26 multipv 2 score cp 436 nodes 265604 nps 1241140 hashfull 98 time 214 pv e8d7 b1d2 a8d8 e1e2 d7e6 d2c4 b7b5 c4a5 e6d5 e2f1 b5b4 b2b3",
+     "info depth 15 seldepth 21 multipv 3 score cp 433 nodes 265604 nps 1241140 hashfull 98 time 214 pv a8b8 b1d2 b8d8 d2c4 b7b6 h2h3 b6b5 c4e3 g7g6"
+    ],
+    [
+     "info depth 16 seldepth 20 multipv 1 score cp 435 nodes 520147 nps 1229661 hashfull 196 time 423 pv a8d8 b1a3 g7g6 a3c4 d8d4 c4d2 d4b4 b2b3 b7b5 d2e4 b4e4 e1d2",
+     "info depth 16 seldepth 26 multipv 2 score cp 428 nodes 520147 nps 1229661 hashfull 196 time 423 pv e8d7 b1d2 a8d8 e1e2 d8e8 e2f1 b7b5 b2b3 f7f6 a2a3 c7c5 f2f3",
+     "info depth 16 seldepth 29 multipv 3 score cp 428 nodes 520147 nps 1229661 hashfull 196 time 423 pv a8b8 b1d2 b8d8 d2c4 e8d7 a2a4 h7h5 b2b3 h5h4 c4a5 d8e8 e1d2 b7b6 a5c4"
+    ]
+   ],
+   "end": [
+    "info depth 17 seldepth 27 multipv 1 score cp 429 nodes 897852 nps 1245287 hashfull 334 time 721 pv a8d8 b1d2 d8d6 d2c4 d6c6 c4e3 g7g6 a2a4 e8d7 e1f1 f7f5 b2b3 c6e6 e3c4 f5f4 h2h3",
+    "info depth 16 seldepth 26 multipv 2 score cp 428 nodes 897852 nps 1245287 hashfull 334 time 721 pv e8d7 b1d2 a8d8 e1e2 d8e8 e2f1 b7b5 b2b3 f7f6 a2a3 c7c5 f2f3",
+    "info depth 16 seldepth 29 multipv 3 score cp 428 nodes 897852 nps 1245287 hashfull 334 time 721 pv a8b8 b1d2 b8d8 d2c4 e8d7 a2a4 h7h5 b2b3 h5h4 c4a5 d8e8 e1d2 b7b6 a5c4",
+    "bestmove a8d8 ponder b1d2"
+   ]
+  },
+  {
+   "position": "position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score mate 1 nodes 82 nps 82000 hashfull 0 time 1 pv d1d8",
+     "info depth 1 seldepth 3 multipv 2 score cp 767 nodes 82 nps 82000 hashfull 0 time 1 pv f2f3 h7h6",
+     "info depth 1 seldepth 3 multipv 3 score cp 756 nodes 82 nps 82000 hashfull 0 time 1 pv g2g3 g7g6"
+    ],
+    [
+     "info depth 2 seldepth 2 multipv 1 score mate 1 nodes 166 nps 166000 hashfull 0 time 1 pv d1d8",
+     "info depth 2 seldepth 3 multipv 2 score cp 767 nodes 166 nps 166000 hashfull 0 time 1 pv f2f3 h7h6",
+     "info depth 2 seldepth 5 multipv 3 score cp 708 nodes 166 nps 166000 hashfull 0 time 1 pv g2g3 g7g6 d1d8 g8g7"
+    ],
+    [
+     "info depth 16 seldepth 2 multipv 1 score mate 1 nodes 508065 nps 1544270 hashfull 149 time 329 pv d1d8",
+     "info depth 16 seldepth 22 multipv 2 score cp 641 nodes 508065 nps 1544270 hashfull 149 time 329 pv g1f1 f7f6 d1a1 g8f7 f1e2 f7g6 e2f3 g6g5 h2h3 f6f5 f3e3 f5f4 e3e4",
+     "info depth 16 seldepth 25 multipv 3 score cp 619 nodes 508065 nps 1539590 hashfull 149 time 330 pv f2f3 f7f5 g1f2 g8f7 f2e3 f7f6 e3f4 g7g5 f4e3 f5f4 e3e4"
+    ],
+    [
+     "info depth 17 seldepth 2 multipv 1 score mate 1 nodes 985025 nps 1534306 hashfull 270 time 642 pv d1d8",
+     "info depth 17 seldepth 36 multipv 2 score cp 647 nodes 985025 nps 1531920 hashfull 270 time 643 pv g1f1 f7f6 f1e2 g8f7 e2e3 h7h6 d1a1 g7g5 e3e4 f7g6 a1a2 h6h5",
+     "info depth 17 seldepth 32 multipv 3 score cp 624 nodes 985025 nps 1531920 hashfull 270 time 643 pv d1c1 g8f8 g1f1 f8e7 c1a1 e7e6 f1e2 e6f5 a1a5 f5g6"
+    ]
+   ],
+   "end": [
+    "info depth 18 seldepth 2 multipv 1 score mate 1 nodes 1110133 nps 1539712 hashfull 296 time 721 pv d1d8",
+    "info depth 18 seldepth 30 multipv 2 score cp 657 nodes 1110133 nps 1539712 hashfull 296 time 721 pv g1f1 g7g5 f1e2 f7f5 e2e3 g8g7 d1a1 g7g6 a1a6 g6h5 e3d4 g5g4",
+    "info depth 17 seldepth 32 multipv 3 score cp 624 nodes 1110133 nps 1539712 hashfull 296 time 721 pv d1c1 g8f8 g1f1 f8e7 c1a1 e7e6 f1e2 e6f5 a1a5 f5g6",
+    "bestmove d1d8"
+   ]
+  },
+  {
+   "position": "position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1 moves d1d8",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 0 score mate 0"
+    ]
+   ],
+   "end": [
+    "bestmove (none)"
+   ]
+  },
+  {
+   "position": "position fen 3r2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score mate 1 nodes 73 nps 73000 hashfull 0 time 1 pv d8d1",
+     "info depth 1 seldepth 3 multipv 2 score cp 724 nodes 73 nps 73000 hashfull 0 time 1 pv f7f6 h2h3",
+     "info depth 1 seldepth 3 multipv 3 score cp 715 nodes 73 nps 73000 hashfull 0 time 1 pv g7g6 g2g3"
+    ],
+    [
+     "info depth 2 seldepth 2 multipv 1 score mate 1 nodes 191 nps 191000 hashfull 0 time 1 pv d8d1",
+     "info depth 2 seldepth 4 multipv 2 score cp 726 nodes 191 nps 191000 hashfull 0 time 1 pv h7h6 h2h3",
+     "info depth 2 seldepth 3 multipv 3 score cp 724 nodes 191 nps 191000 hashfull 0 time 1 pv f7f6 h2h3"
+    ],
+    [
+     "info depth 16 seldepth 2 multipv 1 score mate 1 nodes 459404 nps 1516184 hashfull 133 time 303 pv d8d1",
+     "info depth 16 seldepth 26 multipv 2 score cp 651 nodes 459404 nps 1516184 hashfull 133 time 303 pv f7f6 f2f4 g8f7 g1f2 d8a8 f2g1 f7g6 g1f2 a8a3 f2g1 f6f5",
+     "info depth 16 seldepth 32 multipv 3 score cp 648 nodes 459404 nps 1516184 hashfull 133 time 303 pv g8f8 g2g4 d8d1 g1g2 f8e7 g2f3 d1a1 f3g2 e7e6 f2f3 e6d5 g2g3 a1a7 g3f4"
+    ],
+    [
+     "info depth 17 seldepth 2 multipv 1 score mate 1 nodes 875865 nps 1464657 hashfull 230 time 598 pv d8d1",
+     "info depth 17 seldepth 39 multipv 2 score cp 659 nodes 875865 nps 1464657 hashfull 230 time 598 pv f7f6 h2h4 d8a8 h4h5 g8f7 g1f1 a8a1 f1e2 f7e6 e2d2",
+     "info depth 17 seldepth 24 multipv 3 score cp 649 nodes 875865 nps 1464657 hashfull 230 time 598 pv g8f8 g2g4 f8e7 f2f3 e7e6 g1g2 e6e5 g2g3 d8d3 h2h4 d3a3 g4g5"
+    ]
+   ],
+   "end": [
+    "info depth 18 seldepth 2 multipv 1 score mate 1 nodes 1009175 nps 1399687 hashfull 266 time 721 pv d8d1",
+    "info depth 18 seldepth 25 multipv 2 score cp 657 nodes 1009175 nps 1399687 hashfull 266 time 721 pv f7f6 f2f3 d8a8 g1f2 g8f7 f2e2 f7g6 e2f2 g6f5 h2h3 f5e6 f2e2 e6e5",
+    "info depth 17 seldepth 24 multipv 3 score cp 649 nodes 1009175 nps 1399687 hashfull 266 time 721 pv g8f8 g2g4 f8e7 f2f3 e7e6 g1g2 e6e5 g2g3 d8d3 h2h4 d3a3 g4g5",
+    "bestmove d8d1"
+   ]
+  },
+  {
+   "position": "position fen 3r2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1 moves d8d1",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 0 score mate 0"
+    ]
+   ],
+   "end": [
+    "bestmove (none)"
+   ]
+  },
+  {
+   "position": "position fen 7k/Q7/6K1/8/8/8/8/8 b - - 0 1",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp -872 nodes 1 nps 1000 hashfull 0 time 1 pv h8g8"
+    ],
+    [
+     "info depth 244 seldepth 3 multipv 1 score mate -1 nodes 489 nps 122250 hashfull 0 time 4 pv h8g8 a7b8"
+    ],
+    [
+     "info depth 245 seldepth 3 multipv 1 score mate -1 nodes 491 nps 122750 hashfull 0 time 4 pv h8g8 a7b8"
+    ]
+   ],
+   "end": [
+    "bestmove h8g8 ponder a7b8"
+   ]
+  },
+  {
+   "position": "position fen 8/8/8/8/8/6k1/q7/7K w - - 0 1",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp -897 nodes 1 nps 1000 hashfull 0 time 1 pv h1g1"
+    ],
+    [
+     "info depth 244 seldepth 3 multipv 1 score mate -1 nodes 489 nps 81500 hashfull 0 time 6 pv h1g1 a2b1"
+    ],
+    [
+     "info depth 245 seldepth 3 multipv 1 score mate -1 nodes 491 nps 81833 hashfull 0 time 6 pv h1g1 a2b1"
+    ]
+   ],
+   "end": [
+    "bestmove h1g1 ponder a2b1"
+   ]
+  },
+  {
+   "position": "position fen 8/4P1k1/8/8/8/8/6K1/8 w - - 0 1",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp 667 nodes 76 nps 76000 hashfull 0 time 1 pv e7e8q",
+     "info depth 1 seldepth 2 multipv 2 score cp 466 nodes 76 nps 76000 hashfull 0 time 1 pv e7e8r",
+     "info depth 1 seldepth 2 multipv 3 score cp 35 nodes 76 nps 76000 hashfull 0 time 1 pv g2g3"
+    ],
+    [
+     "info depth 2 seldepth 3 multipv 1 score cp 723 nodes 194 nps 194000 hashfull 0 time 1 pv e7e8q g7h7",
+     "info depth 2 seldepth 3 multipv 2 score cp 436 nodes 194 nps 194000 hashfull 0 time 1 pv e7e8r g7f7",
+     "info depth 2 seldepth 5 multipv 3 score cp 33 nodes 194 nps 194000 hashfull 0 time 1 pv g2f2"
+    ],
+    [
+     "info depth 26 seldepth 14 multipv 1 score mate 7 nodes 1022210 nps 1818879 hashfull 76 time 562 pv e7e8q g7f6 g2g3 f6g7 e8e7 g7g8 g3f4 g8h8 f4f5 h8g8 f5f6 g8h8 e7g7",
+     "info depth 26 seldepth 26 multipv 2 score mate 13 nodes 1022210 nps 1818879 hashfull 76 time 562 pv e7e8r g7f7 e8e2 f7g6 g2g3 g6f5 e2e1 f5g5 e1f1 g5h5 g3f4 h5g6 f4g4 g6h6 g4f5 h6g7 f5g5 g7h7 f1f7 h7h8 g5g6 h8g8 f7f1 g8h8 f1f8",
+     "info depth 26 seldepth 32 multipv 3 score cp -2 nodes 1022210 nps 1818879 hashfull 76 time 562 pv e7e8n g7f7 e8c7 f7e7 c7b5 e7e6 b5c3 e6d6 c3d1 d6e5 g2f3 e5d5 d1e3 d5c5 e3g4 c5b4 g4f2 b4c3 f3e4 c3b3"
+    ],
+    [
+     "info depth 27 seldepth 14 multipv 1 score mate 7 nodes 1139174 nps 1793974 hashfull 90 time 635 pv e7e8q g7f6 g2g3 f6g7 e8e7 g7g8 g3f4 g8h8 f4f5 h8g8 f5f6 g8h8 e7g7",
+     "info depth 27 seldepth 26 multipv 2 score mate 13 nodes 1139174 nps 1793974 hashfull 90 time 635 pv e7e8r g7f7 e8e2 f7g6 g2g3 g6f5 e2e1 f5g5 e1f1 g5h5 g3f4 h5g6 f4g4 g6h6 g4f5 h6g7 f5g5 g7h7 f1f7 h7h8 g5g6 h8g8 f7f1 g8h8 f1f8",
+     "info depth 27 seldepth 36 multipv 3 score cp 0 nodes 1139174 nps 1793974 hashfull 90 time 635 pv e7e8n g7f7 e8c7 f7e7 g2f3 e7d6 c7b5 d6c5 b5c3 c5c4 c3d1 c4d4 d1e3 d4d3 f3f4 d3d4 e3g4 d4d3 g4f2 d3c3 f4e4 c3d2 e4e5 d2c3 e5e4"
+    ]
+   ],
+   "end": [
+    "info depth 28 seldepth 14 multipv 1 score mate 7 nodes 1273569 nps 1766392 hashfull 99 time 721 pv e7e8q g7f6 g2g3 f6g7 e8e7 g7h8 g3f4 h8g8 f4f5 g8h8 f5f6 h8g8 e7g7",
+    "info depth 28 seldepth 26 multipv 2 score mate 13 nodes 1273569 nps 1766392 hashfull 99 time 721 pv e7e8r g7f7 e8e2 f7g6 g2g3 g6f5 e2e1 f5g5 e1f1 g5h5 g3f4 h5g6 f4g4 g6h6 g4f5 h6g7 f5g5 g7h7 g5f6 h7h8 f6g6 h8g8 f1f2 g8h8 f2f8",
+    "info depth 28 seldepth 2 multipv 3 score cp 5 upperbound nodes 1273569 nps 1766392 hashfull 99 time 721 pv e7e8n",
+    "bestmove e7e8q ponder g7f6"
+   ]
+  },
+  {
+   "position": "position fen 7k/8/5K2/8/8/8/8/6Q1 w - - 0 1 moves g1g6",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 0 score cp 0"
+    ]
+   ],
+   "end": [
+    "bestmove (none)"
+   ]
+  },
+  {
+   "position": "position startpos moves f2f3 e7e5 g2g4 d8h4",
+   "multipv": 3,
+   "mode": "viewer",
+   "go": "infinite",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 0 score mate 0"
+    ]
+   ],
+   "end": [
+    "bestmove (none)"
+   ]
+  },
+  {
+   "position": "position startpos",
+   "multipv": 1,
+   "mode": "line",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 3 multipv 1 score cp 29 nodes 22 nps 22000 hashfull 0 time 1 pv e2e4"
+    ],
+    [
+     "info depth 17 seldepth 20 multipv 1 score cp 42 nodes 208576 nps 657968 hashfull 75 time 317 pv e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 c2c4 e7e6 b1c3 g8e7 g1f3 d5c4 f1c4 e7d5 e1g1 f8e7 c4b3"
+    ],
+    [
+     "info depth 18 seldepth 26 multipv 1 score cp 39 upperbound nodes 258919 nps 647297 hashfull 95 time 400 pv e2e4 c7c6"
+    ]
+   ],
+   "end": [
+    "bestmove e2e4 ponder c7c6"
+   ]
+  },
+  {
+   "position": "position startpos moves f2f3",
+   "multipv": 1,
+   "mode": "line",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 3 multipv 1 score cp 40 nodes 22 nps 22000 hashfull 0 time 1 pv d7d5"
+    ],
+    [
+     "info depth 15 seldepth 31 multipv 1 score cp 78 nodes 123390 nps 590382 hashfull 44 time 209 pv e7e5 e2e4 b8c6 f1c4 f8c5 c2c3 g8f6 d2d4 e5d4 g1e2 d4c3 b1c3 d7d6 c1g5 c8e6 c3d5"
+    ],
+    [
+     "info depth 16 seldepth 29 multipv 1 score cp 70 upperbound nodes 227276 nps 566773 hashfull 91 time 401 pv e7e5 e2e4"
+    ]
+   ],
+   "end": [
+    "bestmove e7e5 ponder e2e4"
+   ]
+  },
+  {
+   "position": "position startpos moves f2f3 e7e5",
+   "multipv": 1,
+   "mode": "line",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 6 multipv 1 score cp -52 nodes 24 nps 24000 hashfull 0 time 1 pv e2e4"
+    ],
+    [
+     "info depth 18 seldepth 23 multipv 1 score cp -61 nodes 152198 nps 512451 hashfull 56 time 297 pv e2e4 b8c6 b1c3 a7a6 f1c4 f8c5 d2d3 d7d6 g1e2 d8h4 e2g3 g8e7 c3d5 e7d5 c4d5 a6a5 c2c3 e8g8 a2a4 g8h8 d1e2 c6e7"
+    ],
+    [
+     "info depth 19 seldepth 23 multipv 1 score cp -61 nodes 211768 nps 529420 hashfull 81 time 400 pv e2e4 b8c6 b1c3 a7a6 f1c4 f8c5 d2d3 d7d6 g1e2 d8h4 e2g3 g8e7 c3d5 e7d5 c4d5 a6a5 c2c3 e8g8 a2a4 g8h8 d1e2 c6e7"
+    ]
+   ],
+   "end": [
+    "bestmove e2e4 ponder b8c6"
+   ]
+  },
+  {
+   "position": "position startpos moves f2f3 e7e5 g2g4",
+   "multipv": 1,
+   "mode": "line",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 5 multipv 1 score mate 1 nodes 41 nps 41000 hashfull 0 time 1 pv d8h4"
+    ],
+    [
+     "info depth 244 seldepth 2 multipv 1 score mate 1 nodes 7331 nps 666454 hashfull 0 time 11 pv d8h4"
+    ],
+    [
+     "info depth 245 seldepth 2 multipv 1 score mate 1 nodes 7361 nps 669181 hashfull 0 time 11 pv d8h4"
+    ]
+   ],
+   "end": [
+    "bestmove d8h4"
+   ]
+  },
+  {
+   "position": "position startpos",
+   "multipv": 1,
+   "mode": "card",
+   "go": "infinite",
+   "endsItself": false,
+   "updates": [
+    [
+     "info depth 1 seldepth 4 multipv 1 score cp -25 nodes 24 nps 24000 hashfull 0 time 1 pv g1f3"
+    ],
+    [
+     "info depth 2 seldepth 3 multipv 1 score cp 7 nodes 52 nps 52000 hashfull 0 time 1 pv g1f3"
+    ],
+    [
+     "info depth 16 seldepth 27 multipv 1 score cp 39 nodes 130651 nps 759598 hashfull 58 time 172 pv e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4f6 e7f6 f1c4 f8e7 d1h5 e8g8 g1e2 c8e6 c4e6 f7e6 e1g1"
+    ],
+    [
+     "info depth 17 seldepth 34 multipv 1 score cp 36 nodes 213349 nps 753883 hashfull 85 time 283 pv e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4f6 e7f6 g1f3 c8f5 f1c4 f8e7 e1g1 e8g8"
+    ]
+   ],
+   "end": [
+    "info depth 18 seldepth 29 multipv 1 score cp 31 upperbound nodes 310849 nps 763756 hashfull 121 time 407 pv e2e4 e7e6",
+    "bestmove e2e4 ponder e7e6"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e4",
+   "multipv": 1,
+   "mode": "ai",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp -11 nodes 89 nps 89000 hashfull 0 time 1 pv e7e5"
+    ],
+    [
+     "info depth 14 seldepth 20 multipv 1 score cp -24 nodes 304990 nps 813306 hashfull 100 time 375 pv e7e6 d2d4 d7d5 b1c3 g8f6 c1g5 d5e4 c3e4 f8e7 g5f6 e7f6 g1f3 e8g8"
+    ],
+    [
+     "info depth 15 seldepth 26 multipv 1 score cp -24 nodes 409387 nps 818774 hashfull 135 time 500 pv e7e6 b1c3 d7d5 d2d4 g8f6 c1g5 d5e4 c3e4 f8e7 g5f6 e7f6"
+    ]
+   ],
+   "end": [
+    "bestmove c7c6 ponder b1c3"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e4 c7c6",
+   "multipv": 1,
+   "mode": "ai",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 5 multipv 1 score cp 53 nodes 157 nps 157000 hashfull 0 time 1 pv d2d4"
+    ],
+    [
+     "info depth 10 seldepth 18 multipv 1 score cp 37 nodes 51241 nps 931654 hashfull 11 time 55 pv d2d4 d7d5 e4e5 c8f5 h2h4 h7h5 c2c4 e7e6 b1c3 f8b4"
+    ],
+    [
+     "info depth 11 seldepth 24 multipv 1 score cp 36 nodes 89739 nps 897390 hashfull 25 time 100 pv d2d4 d7d5 e4e5 c8f5 h2h4 h7h5 c2c4 e7e6 b1c3 b8a6"
+    ]
+   ],
+   "end": [
+    "bestmove g1f3 ponder d7d5"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e4 c7c6 g1f3",
+   "multipv": 1,
+   "mode": "ai",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 5 multipv 1 score cp -34 nodes 110 nps 110000 hashfull 0 time 1 pv d7d5"
+    ],
+    [
+     "info depth 15 seldepth 23 multipv 1 score cp -31 nodes 392330 nps 834744 hashfull 138 time 470 pv d7d5 e4e5 c8f5 d2d4 e7e6 c2c4 g8e7 b1c3 h7h6 f1e2 d5c4 e2c4 e7d5 c4b3"
+    ],
+    [
+     "info depth 16 seldepth 23 multipv 1 score cp -31 nodes 414208 nps 826762 hashfull 144 time 501 pv d7d5 e4e5 c8f5 d2d4 e7e6 c2c4 g8e7 b1c3 h7h6 f1e2 d5c4 e2c4 e7d5 c4b3"
+    ]
+   ],
+   "end": [
+    "bestmove e7e6 ponder d2d4"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e4 c7c6 g1f3 e7e6",
+   "multipv": 1,
+   "mode": "ai",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 6 multipv 1 score cp 71 nodes 138 nps 138000 hashfull 0 time 1 pv d2d4"
+    ],
+    [
+     "info depth 10 seldepth 16 multipv 1 score cp 74 nodes 60072 nps 822904 hashfull 19 time 73 pv d2d4 d7d5 b1c3 g8f6 f1d3 d5e4 c3e4 f6e4 d3e4 b8d7 d1e2 f8e7 e1g1 d7f6 e4d3"
+    ],
+    [
+     "info depth 11 seldepth 19 multipv 1 score cp 71 nodes 79776 nps 789861 hashfull 24 time 101 pv c2c3"
+    ]
+   ],
+   "end": [
+    "bestmove b1c3 ponder d7d5"
+   ]
+  },
+  {
+   "position": "position startpos",
+   "multipv": 1,
+   "mode": "ai",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 6 multipv 1 score cp 30 nodes 98 nps 98000 hashfull 0 time 1 pv g1f3"
+    ],
+    [
+     "info depth 17 seldepth 28 multipv 1 score cp 26 nodes 346271 nps 828399 hashfull 112 time 418 pv e2e4 e7e6 d2d4 d7d5 e4d5 e6d5 g1f3 f8d6 f1d3 g8e7 e1g1 e8g8 f1e1 c8g4 c2c3 h7h6 b1d2 b8d7 h2h3"
+    ],
+    [
+     "info depth 18 seldepth 31 multipv 1 score cp 31 lowerbound nodes 410221 nps 820442 hashfull 140 time 500 pv e2e4"
+    ]
+   ],
+   "end": [
+    "bestmove e2e3 ponder d7d5"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e3",
+   "multipv": 1,
+   "mode": "ai",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 7 multipv 1 score cp -16 nodes 89 nps 89000 hashfull 0 time 1 pv d7d5"
+    ],
+    [
+     "info depth 13 seldepth 26 multipv 1 score cp -14 nodes 82795 nps 919944 hashfull 20 time 90 pv e7e6 d2d4 g8f6 g1f3 f8e7 c2c4 e8g8 f1e2 b7b6 b1c3 c8b7 e1g1"
+    ],
+    [
+     "info depth 14 seldepth 21 multipv 1 score cp -14 nodes 91114 nps 911140 hashfull 22 time 100 pv g8f6 d2d4 d7d5 g1f3 e7e6 c2c4 c7c5 f1e2 b8c6 e1g1 c5d4 e3d4 f8e7 b1c3 e8g8 f1e1 a7a6 c1f4 d5c4 e2c4"
+    ]
+   ],
+   "end": [
+    "bestmove e7e6 ponder d2d4"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e3 c7c6",
+   "multipv": 1,
+   "mode": "ai",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp 43 nodes 186 nps 186000 hashfull 0 time 1 pv e3e4"
+    ],
+    [
+     "info depth 14 seldepth 25 multipv 1 score cp 30 nodes 374005 nps 832973 hashfull 120 time 449 pv g1f3 g8f6 c2c4 d7d5 b1c3 g7g6 d2d4 f8g7 d1b3 e8g8 f1d3 e7e6"
+    ],
+    [
+     "info depth 15 seldepth 23 multipv 1 score cp 32 nodes 416401 nps 832802 hashfull 133 time 500 pv g1f3 g8f6 c2c4 d7d5 b1c3 g7g6 d2d4 f8g7 f1d3 e8g8 d1b3 f8e8 e1g1 e7e6 e3e4 d5e4 d3e4"
+    ]
+   ],
+   "end": [
+    "bestmove c2c4 ponder e7e5"
+   ]
+  },
+  {
+   "position": "position startpos moves e2e3 c7c6 c2c4",
+   "multipv": 1,
+   "mode": "ai",
+   "go": "movetime",
+   "endsItself": true,
+   "updates": [
+    [
+     "info depth 1 seldepth 2 multipv 1 score cp -18 nodes 115 nps 115000 hashfull 0 time 1 pv d7d6"
+    ],
+    [
+     "info depth 11 seldepth 15 multipv 1 score cp -25 nodes 70557 nps 953472 hashfull 21 time 74 pv e7e5 d2d4 f8b4 c1d2 b4d2 d1d2 d7d6 f1d3 g8f6 g1e2 e8g8"
+    ],
+    [
+     "info depth 12 seldepth 22 multipv 1 score cp -27 nodes 92898 nps 928980 hashfull 27 time 100 pv e7e5 d2d4 e5d4 e3d4 d7d5 g1f3 f8b4 b1c3 g8f6 f1d3 d5c4 d3c4"
+    ]
+   ],
+   "end": [
+    "bestmove d7d5 ponder g1f3"
+   ]
+  }
+ ]
+}
