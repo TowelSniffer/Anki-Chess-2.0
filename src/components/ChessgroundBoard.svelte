@@ -8,7 +8,7 @@
   import type { TimerStore } from '$stores/timerStore.svelte';
 
   import { getContext } from 'svelte';
-  import { spring } from 'svelte/motion';
+  import { Spring } from 'svelte/motion';
 
   // Global Stores
   const gameStore = getContext<GameStore>('GAME_STORE');
@@ -112,7 +112,8 @@
     return mapColor(color);
   });
 
-  const dividerSpring = spring(50, {
+  // Not the older spring(): after a jump it can drop the next change, leaving the bar stuck
+  const dividerSpring = new Spring(50, {
     stiffness: 0.1,
     damping: 0.7,
   });
@@ -223,7 +224,7 @@
     if (timerBarActive) return;
 
     const isInitialActivation = isViewerMode && analysisMode && !shouldHardSpring;
-    dividerSpring.set(visualDivider, { hard: !!isInitialActivation });
+    dividerSpring.set(visualDivider, { instant: !!isInitialActivation });
 
     shouldHardSpring = analysisMode;
   });
@@ -233,7 +234,7 @@
   $effect(() => {
     // GUARD: Check if node exists AND is still physically in the document
     if (!evalFillNode || !evalFillNode.isConnected) return;
-    let scale = (timerBarActive ? visualDivider : $dividerSpring) / 100;
+    let scale = (timerBarActive ? visualDivider : dividerSpring.current) / 100;
 
     // Calculate percentage in JS, apply directly to the node
     evalFillNode.style.transform = `translate3d(0, ${-100 + scale * 100}%, 0)`;

@@ -150,3 +150,19 @@ test('analysing a line grades a move that walks into mate', async ({ page }) => 
   expect(move.eval).toBe('#-3');
   expect(move.nag).toContain('$4');
 });
+
+test('the bar catches up when moves change faster than the screen redraws', async ({ page }) => {
+  const moves = '1. e4 {[%eval 3.0]} Kd7 2. Ke2 {[%eval -2.0]} Kd6 {[%eval 5.0]} *';
+  await openCard(page, { pgn: card(start.w, moves) });
+  await page.keyboard.press('ArrowRight');
+  await expectWhiteShare(page, winChance(300));
+  await page.evaluate(async () => {
+    const { gameStore } = window as any;
+    // The bar starts sliding, is told to jump, then to slide again, all within one frame
+    for (const move of [1, 2, 3]) {
+      gameStore.pgnPath = [move];
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
+  });
+  await expectWhiteShare(page, winChance(500));
+});
