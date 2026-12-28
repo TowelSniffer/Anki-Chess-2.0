@@ -275,7 +275,7 @@ export function getConfigMenuData(): MenuItem[] {
           type: 'toggle',
           label: 'Single Click Move',
           tooltip:
-            'If enabled, clicking on destination with only one valid move will make that move.',
+            'If enabled, clicking on destination with only one valid move will make that move. If there are several, the engine picks its best one when it is on.',
           checked: userConfig.opts.singleClickMove,
           onToggle: () => setConfigBoolean('singleClickMove'),
         },

@@ -197,6 +197,13 @@ export class EngineStore {
     return val > 0 ? `+${val.toFixed(2)}` : `${val.toFixed(2)}`;
   }
 
+  /** The engine's highest ranked move to a square, if it has looked at one */
+  getBestMoveTo(fen: string, square: Square): string | undefined {
+    if (!this.enabled) return undefined;
+    const lines = this.engineAnalysis.get(fen)?.lines ?? []; // best first
+    return lines.find((line) => line.firstMove?.to === square)?.firstMove?.san;
+  }
+
   getCachedAnalysis(fen: string): EngineAnalysis | undefined {
     return this.engineAnalysis.get(fen);
   }

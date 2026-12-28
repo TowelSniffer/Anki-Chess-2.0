@@ -24,14 +24,15 @@ export enum ShapeFilter {
   Drawn = 'Drawn',
 }
 
+/** Which arrow a click takes when several end on one square, first choice first */
 export const shapePriority: CustomShapeBrushes[] = [
-  'blunderLine',// Draw this first (Bottom Layer)
-  'inacLine',
+  'mainLine',
   'goodLine',
   'altLine',
-  'mainLine',
+  'inacLine',
+  'blunderLine',
+  'stockfish',
   'stockfishAlt',
-  'stockfish'// Draw this last (Top Layer)
 ];
 
 // Map PGN single-char codes to Chessground brush names

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Chess } from 'chess.js';
-import { bottomColor, evalBar, expectWhiteShare, openCard, play, showBack, store, turnEngineOn, winChance } from './support/card';
+import { bottomColor, clickSquare, evalBar, expectWhiteShare, openCard, play, showBack, store, turnEngineOn, winChance } from './support/card';
 import { loadRecording, type RecordedSearch, type Recording } from './support/replayEngine';
 
 // What the template makes of three real engines, replayed from recordings (see
@@ -269,3 +269,54 @@ for (const { kind, shown } of engines)
       else expect(options.UCI_LimitStrength ?? 'false').toBe('false');
     });
   });
+
+test.describe('one click on a square plays the engine\'s best move to it', () => {
+  const knights = '4k3/8/8/8/8/8/3N1N2/4K3 w - - 0 1'; // both can go to e4
+  const lines = (...moves: string[]) => moves.map((pv, i) => ({ score: `cp ${300 - i}`, pv }));
+  const lastMove = (page: Page) =>
+    page.evaluate(() => (window as any).gameStore.currentMove?.historyUci ?? '');
+  const ready = (page: Page) => expect.poll(async () => (await engineArrows(page)).length).toBeGreaterThan(0);
+
+  for (const [best, second] of [['f2e4', 'd2e4'], ['d2e4', 'f2e4']])
+    for (const first of [[], ['e1e2']])
+      test(`${[...first, best, second].join(', ')}`, async ({ page }) => {
+        await openCard(page, { pgn: pgnOf(knights), config: { analysisLines: 3 }, engine: lines(...first, best, second, 'e1d1').slice(0, 3) });
+        await turnEngineOn(page);
+        await ready(page);
+        await clickSquare(page, 'e4');
+        await expect.poll(() => lastMove(page)).toBe(best);
+      });
+
+  test('but a move in the PGN still comes first', async ({ page }) => {
+    await openCard(page, { pgn: pgnOf(knights, '1. Nde4 *'), config: { analysisLines: 2 }, engine: lines('f2e4', 'd2e4') });
+    await turnEngineOn(page);
+    await ready(page);
+    await clickSquare(page, 'e4');
+    await expect.poll(() => lastMove(page)).toBe('d2e4');
+  });
+
+  test('a promotion takes its best piece', async ({ page }) => {
+    await openCard(page, { recording: loadRecording('stockfish-js'), pgn: pgnOf(positions[7].fen), config: { analysisLines: 3 } });
+    await turnEngineOn(page);
+    await ready(page);
+    await clickSquare(page, 'e8');
+    await expect.poll(() => lastMove(page)).toBe('e7e8q');
+  });
+
+  for (const singleClickMove of [true, false])
+    test(`moves Lc0 ranks but draws no arrow for, singleClickMove ${singleClickMove}`, async ({ page }) => {
+      const recording = loadRecording('lc0');
+      await openCard(page, { recording, pgn: pgnOf(START, '1. e4 e5 *'), config: { addonEngineIndex: 0, analysisTime: 1, singleClickMove } });
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await turnEngineOn(page);
+      await ready(page);
+      expect((await engineArrows(page)).map((a) => a.move.slice(2))).not.toContain('e2');
+      const best = finalLines(find(recording, 'viewer', START, 'e2e4 e7e5')).find((l) => l.move.endsWith('e2'))!;
+      await expect.poll(() => page.evaluate(() => (window as any).gameStore.engineStore.isThinking)).toBe(false);
+      await clickSquare(page, 'e2'); // four pieces can go there
+      await page.waitForTimeout(300);
+      expect(await lastMove(page)).toBe(singleClickMove ? `e2e4 e7e5 ${best.move}` : 'e2e4 e7e5');
+      expect(await page.evaluate(() => (window as any).engineMissing.length)).toBe(singleClickMove ? 1 : 0);
+    });
+});

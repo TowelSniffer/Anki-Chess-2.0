@@ -210,3 +210,17 @@ for (const [name, width, height, maxBoardSize, size] of [
     expect(px).toBeGreaterThanOrEqual(size[0]);
     expect(px).toBeLessThanOrEqual(size[1]);
   });
+
+// Both knights can go to e4. $4 is a blunder, $6 an inaccuracy, $3 brilliant.
+for (const [name, moves, played] of [
+  ['the main line over a blunder', '1. Nfe4 (1. Nde4 $4) *', 'f2'],
+  ['the main line over a brilliant variation', '1. Nfe4 (1. Nde4 $3) *', 'f2'],
+  ['the main line, even when it is the blunder', '1. Nfe4 $4 (1. Nde4) *', 'f2'],
+  ['a variation over a blunder, when the main line goes elsewhere', '1. Ke2 (1. Nfe4 $4) (1. Nde4) *', 'd2'],
+  ['an inaccuracy over a blunder', '1. Ke2 (1. Nfe4 $4) (1. Nde4 $6) *', 'd2'],
+])
+  test(`one click plays ${name}`, async ({ page }) => {
+    await openCard(page, { pgn: `[FEN "4k3/8/8/8/8/8/3N1N2/4K3 w - - 0 1"]\n[SetUp "1"]\n\n${moves}` });
+    await clickSquare(page, 'e4');
+    await expect.poll(() => page.evaluate(() => (window as any).gameStore.currentMove?.from)).toBe(played);
+  });

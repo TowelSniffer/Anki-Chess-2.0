@@ -7,6 +7,7 @@ import type { CustomShape } from '$Types/ChessStructs';
 import { getLegalMove, isPromotion } from '$features/chessJs/chessFunctions';
 import { shapePriority, stringifyShapes } from '$features/board/arrows';
 import { handleUserMove } from '$features/chessJs/puzzleLogic';
+import { navigateNextMove } from '$features/pgn/pgnNavigate';
 
 // --- Logic Handlers ---
 
@@ -46,17 +47,24 @@ function handleSelect(key: Key, store: GameStore) {
   let moveCheck = null;
   const tempChess = store.newChess(store.fen);
   let matchingArrow: CustomShape | undefined;
+  const engineMove =
+    store.boardMode === 'Viewer' ? store.engineStore.getBestMoveTo(store.fen, dest) : undefined;
   if (store.boardMode === 'Viewer') {
+    const arrows = store.systemShapes.filter((s) => s.dest === dest);
+    // The main line first, also when its arrow is coloured as a blunder or a good move
+    const mainMove = store.getMoveByPath(navigateNextMove(store.pgnPath));
+    matchingArrow = arrows.find((s) => s.san === mainMove?.san);
     for (const brushType of shapePriority) {
-      matchingArrow = store.systemShapes.find((s) => s.dest === dest && s.brush === brushType);
       if (matchingArrow) break;
+      matchingArrow = arrows.find((s) => s.brush === brushType);
     }
 
     if (matchingArrow) {
       // Case 1: Clicked an Arrow -> Play that move
-      if (matchingArrow.san) {
-        moveCheck = tempChess.move(matchingArrow.san);
-      }
+      // (several engine arrows can end on one square: take its best move there)
+      const isEngineArrow = /^stockfish/.test(matchingArrow.brush ?? '');
+      const san = (isEngineArrow && engineMove) || matchingArrow.san;
+      if (san) moveCheck = tempChess.move(san);
     }
   }
 
@@ -67,6 +75,9 @@ function handleSelect(key: Key, store: GameStore) {
     const movesToSquare = allMoves.filter((move) => move.to === key);
     if (movesToSquare.length === 1) {
       moveCheck = movesToSquare[0];
+    } else if (engineMove) {
+      // Several can, and the engine ranks them (Lc0 looks at every move, with few arrows)
+      moveCheck = tempChess.move(engineMove);
     }
   }
   if (moveCheck) {
