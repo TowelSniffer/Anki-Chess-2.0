@@ -8,6 +8,7 @@ import { getLegalMove, isPromotion } from '$features/chessJs/chessFunctions';
 import { shapePriority, stringifyShapes } from '$features/board/arrows';
 import { handleUserMove } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove } from '$features/pgn/pgnNavigate';
+import { NULL_MOVE } from '$features/pgn/pgnParsing';
 
 // --- Logic Handlers ---
 
@@ -217,7 +218,10 @@ export function getCgConfig(store: GameStore) {
   }
 
   return {
-    lastMove: store.currentMove ? [store.currentMove.from, store.currentMove.to] : undefined,
+    lastMove:
+      store.currentMove && store.currentMove.san !== NULL_MOVE
+        ? [store.currentMove.from, store.currentMove.to]
+        : undefined,
     check: store.inCheck,
     orientation: store.orientation,
     viewOnly: store.viewOnly,

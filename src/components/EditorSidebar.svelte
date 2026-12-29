@@ -12,6 +12,7 @@
   import { focusEditable } from '$utils/toolkit/focusEditable';
   import IconClose from '~icons/material-symbols/close-sharp';
   import { playlistTitles, assignCardOrds, hasIllegalStart } from '$features/pgn/pgnMulti';
+  import { setPgnTag } from '$features/pgn/pgnParsing';
 
   let {
     variant = 'inline',
@@ -154,15 +155,6 @@
       }
     }
   });
-
-  function setPgnTag(pgn: string, tag: string, value: string) {
-    const regex = new RegExp(`\\[${tag}\\s+".*?"\\]`, 'i');
-    if (regex.test(pgn)) {
-      return pgn.replace(regex, `[${tag} "${value}"]`);
-    } else {
-      return `[${tag} "${value}"]\n${pgn}`;
-    }
-  }
 
   function renameStudy(newName: string) {
     // Only context chapters belong to the study; flashcards keep their 'Flashcards' section

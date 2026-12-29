@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import { escapeTag } from '$features/pgn/pgnParsing';
 
 /**
  * Lichess puzzles for the import window: the theme list, the API calls, and turning a puzzle
@@ -178,8 +179,6 @@ export function parsePuzzleIds(text: string): string[] {
 
 /** The id stored in a puzzle's PGN ([AnkiChessId]), used to spot puzzles already imported */
 export const puzzleCardId = (puzzleId: string) => `lichess-puzzle-${puzzleId}`;
-
-const escapeTag = (value: string) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
 /**
  * The position the user solves from, with the opponent's last move, for the thumbnail. Theme,

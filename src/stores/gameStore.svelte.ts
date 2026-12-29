@@ -15,7 +15,7 @@ import type {
 import type { EngineStore, AnalysisScore, EnginePosition } from './engineStore.svelte';
 import type { TimerStore } from '$stores/timerStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
-import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, setPgnTag, isEngineChapter, ENGINE_CARD_TAG, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
+import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, isEngineChapter, ENGINE_CARD_TAG, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
 
 import { DEFAULT_POSITION } from 'chess.js';
 import { Chessground } from '@lichess-org/chessground';
@@ -26,7 +26,7 @@ import { mirrorPGN, assignMirrorState } from '$features/pgn/mirror';
 import { GameStorage } from './GameStorage';
 import { getCgConfig } from '$features/board/cgInstance';
 import { buildPgn, buildMovePgn, buildPositionPgn } from '$features/pgn/buildPgn';
-import { augmentPgnTree, addMoveToPgn } from '$features/pgn/augmentPgn';
+import { augmentPgnTree, addMoveToPgn, NULL_UCI } from '$features/pgn/augmentPgn';
 import { playAiMove, startAiGame } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { updateBoard } from '$features/board/boardAnimation';
@@ -37,7 +37,7 @@ import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
 import { blunderNags } from '$features/pgn/nags';
 import { getSystemShapes, parseCal, parseCsl, type PgnShapes } from '$features/board/arrows';
 import { playSound } from '$features/audio/audio';
-import { parsePGN, classifyMove, getPgnTagValue, isFen } from '$features/pgn/pgnParsing';
+import { parsePGN, classifyMove, getPgnTagValue, isFen, setPgnTag } from '$features/pgn/pgnParsing';
 import {
   setTrackedTimeout,
   clearTrackedTimeout,
@@ -891,7 +891,7 @@ export class GameStore {
       currentItem.fen = this.fen;
       const uci = this.currentMove.historyUci?.split(' ').at(-1);
       if (uci && uci.length >= 4) {
-        currentItem.lastMove = [uci.slice(0, 2), uci.slice(2, 4)];
+        currentItem.lastMove = uci === NULL_UCI ? [] : [uci.slice(0, 2), uci.slice(2, 4)];
       }
     }
   }

@@ -1,4 +1,5 @@
 import { winChance as cpWinChance } from '$features/pgn/evalText';
+import { NULL_UCI } from '$features/pgn/augmentPgn';
 import type { CustomShape } from '$Types/ChessStructs';
 import type { UserConfigOpts } from '$Types/UserConfig';
 import type { BoardModes } from '$Types/ChessStructs';
@@ -1090,6 +1091,11 @@ export class EngineStore {
   }
 
   #setPositionCommand(pos: EnginePosition) {
+    if (pos.uciMoves.includes(NULL_UCI)) {
+      // Engines refuse a null move, and would stop at the position before it
+      this.#sendUci(`position fen ${pos.fen}`);
+      return;
+    }
     const isDefault = pos.startFen === DEFAULT_POSITION;
     const moveStr = pos.uciMoves ? ` moves ${pos.uciMoves}` : '';
 

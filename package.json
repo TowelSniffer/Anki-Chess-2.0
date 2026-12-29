@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "@lichess-org/chessground": "^10.1.1",
-    "@mliebelt/pgn-parser": "^1.4.19",
+    "@mliebelt/pgn-parser": "^1.6.0",
     "chess.js": "^1.4.0",
     "chromium": "^3.0.3",
     "eruda": "^3.4.3",

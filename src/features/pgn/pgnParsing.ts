@@ -21,28 +21,48 @@ export const normalizeCastling = (pgn: string) =>
     `${prefix}O-O${long ? '-O' : ''}`,
   );
 
+/** Text for a tag pair's value: quotes and backslashes are escaped there */
+export const escapeTag = (value: string) => value.replace(/["\\]/g, '\\$&');
+
+/** A tag value between its quotes, which can hold escaped quotes */
+const TAG_VALUE = '(?:[^"\\\\]|\\\\.)';
+
+/** Sets a tag pair in a PGN's header, replacing it if present */
+export function setPgnTag(pgn: string, tag: string, value: string): string {
+  const regex = new RegExp(`\\[${tag}\\s+"${TAG_VALUE}*"\\]`, 'i');
+  const pair = `[${tag} "${escapeTag(value)}"]`;
+  return regex.test(pgn) ? pgn.replace(regex, () => pair) : `${pair}\n${pgn}`;
+}
+
+/** A null move ("pass"), as chess.js and PGN files write it */
+export const NULL_MOVE = '--';
+
 export function getPgnTagValue(pgn: string, tagName: string): string | boolean | null {
     // Escapes special regex characters and looks for [_TagName "Value"]
     const escapedTag = tagName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
-    const regex = new RegExp(`\\[${escapedTag}\\s+"([^"]+)"\\]`);
+    const regex = new RegExp(`\\[${escapedTag}\\s+"(${TAG_VALUE}+)"\\]`);
     const match = pgn.match(regex);
 
     if (!match) return null;
 
     // Convert "true"/"false" strings to actual booleans if applicable
-    const value = match[1];
+    const value = match[1].replace(/\\(.)/g, '$1');
     if (value.toLowerCase() === 'true') return true;
     if (value.toLowerCase() === 'false') return false;
 
     return value;
 }
 
-/** The parser gives "0.3" as a number but "+0.3" as text. Evals are text everywhere else. */
-function evalsAsText(diag: { eval?: unknown } | undefined, moves: CustomPgnMove[] = []) {
+/**
+ * Evals are text everywhere else, but the parser gives "0.3" as a number ("+0.3" as text).
+ * It also calls a null move "Z0", which chess.js doesn't know.
+ */
+function tidyParsed(diag: { eval?: unknown } | undefined, moves: CustomPgnMove[] = []) {
   if (typeof diag?.eval === 'number') diag.eval = String(diag.eval);
   for (const move of moves) {
-    evalsAsText(move.commentDiag);
-    for (const variation of move.variations ?? []) evalsAsText(undefined, variation);
+    if (move.notation.notation === 'Z0') move.notation.notation = NULL_MOVE;
+    tidyParsed(move.commentDiag);
+    for (const variation of move.variations ?? []) tidyParsed(undefined, variation);
   }
 }
 
@@ -90,7 +110,7 @@ export function parsePGN(rawPgn: string): ParsedObject {
     console.warn(errorMsg);
   }
   if (parsed) {
-    evalsAsText(parsed.gameComment, parsed.moves);
+    tidyParsed(parsed.gameComment, parsed.moves);
     parsed.tags ??= {};
     parsed.tags.White = parsed.tags.White ?? 'White'
     parsed.tags.Black = parsed.tags.Black ?? 'Black';

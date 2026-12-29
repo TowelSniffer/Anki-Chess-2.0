@@ -1,4 +1,4 @@
-import { getPgnTagValue, isFen, parsePGN } from '$features/pgn/pgnParsing';
+import { getPgnTagValue, isFen, NULL_MOVE, parsePGN } from '$features/pgn/pgnParsing';
 import { isLegalPosition, openPosition } from '$features/chessJs/positions';
 import type { Move } from 'chess.js';
 import type { PgnPath } from '$Types/ChessStructs';
@@ -161,12 +161,6 @@ export function buildNoteFields(
   };
 }
 
-/** Sets a tag pair in a PGN's header, replacing it if present */
-export function setPgnTag(pgn: string, tag: string, value: string): string {
-  const regex = new RegExp(`\\[${tag}\\s+".*?"\\]`, 'i');
-  return regex.test(pgn) ? pgn.replace(regex, `[${tag} "${value}"]`) : `[${tag} "${value}"]\n${pgn}`;
-}
-
 /** True when a PGN has at least one move (ignoring tags, comments and the result marker) */
 export function pgnHasMoves(pgn: string): boolean {
   const movetext = pgn
@@ -246,7 +240,7 @@ export function finalPosition(pgn: string): { fen: string; lastMove: string[] } 
   } catch {
     // An illegal move or unreadable starting position: keep what was reached
   }
-  return { fen: chess.fen(), lastMove: last ? [last.from, last.to] : [] };
+  return { fen: chess.fen(), lastMove: last && last.san !== NULL_MOVE ? [last.from, last.to] : [] };
 }
 
 /** Splits on standard PGN game termination markers followed by newlines and any new PGN tag */

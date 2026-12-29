@@ -4,8 +4,8 @@
   import PuzzleImportTab from './PuzzleImportTab.svelte';
   import IconClose from '~icons/material-symbols/close-sharp';
   import type { GameStore } from '$stores/gameStore.svelte';
-  import { getPgnTagValue } from '$features/pgn/pgnParsing';
-  import { finalPosition, parseMultiPgn, setPgnTag, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
+  import { getPgnTagValue, setPgnTag } from '$features/pgn/pgnParsing';
+  import { finalPosition, parseMultiPgn, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
   import lichessEcoDictionary from '$assets/lichess_ECO_Dictionary.json';
 
   /**

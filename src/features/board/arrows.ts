@@ -9,6 +9,7 @@ import type {
 } from '$Types/ChessStructs';
 import { isNagKey, nags, blunderNags} from '$features/pgn/nags';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
+import { NULL_MOVE } from '$features/pgn/pgnParsing';
 import { areMovesEqual } from '$features/chessJs/chessFunctions'
 
 export type PgnShapes = {
@@ -220,5 +221,6 @@ export function getSystemShapes(
     createShape(mainMove, brush, boardMode),
   );
 
-  return shapes;
+  // A null move has nowhere to point
+  return shapes.filter((shape) => shape.san !== NULL_MOVE);
 }

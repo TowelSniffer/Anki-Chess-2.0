@@ -2,6 +2,10 @@ import type { Move } from 'chess.js';
 import type { SanPromotions, CustomPgnMove, PgnPath, LineTraversalContext, ResultTypes, CustomDiags } from '$Types/ChessStructs';
 import { Chess } from 'chess.js';
 import { navigatePrevMove } from '$features/pgn/pgnNavigate';
+import { NULL_MOVE } from '$features/pgn/pgnParsing';
+
+/** A null move as UCI writes it. Engines don't take it as input, see EngineStore */
+export const NULL_UCI = '0000';
 
 // Reconstructs game state by current path
 
@@ -185,6 +189,10 @@ export function addMoveToPgn(
  * Helper Functions
  */
 
+// chess.js gives a null move as the king staying where it is
+const toUci = (move: Pick<Move, 'san' | 'from' | 'to'> & { promotion?: string }) =>
+  move.san === NULL_MOVE ? NULL_UCI : move.from + move.to + (move.promotion?.toLowerCase() || '');
+
 function getMoveHistory(
   prevPath: PgnPath,
   moveMap: Map<string, CustomPgnMove>,
@@ -192,7 +200,7 @@ function getMoveHistory(
 ) {
   const moves = [{
     san: currentMove.san,
-    uci: currentMove.from + currentMove.to + (currentMove.promotion || ''),
+    uci: toUci(currentMove),
     turn: currentMove.color,
     moveNumber: parseInt(currentMove.before.split(' ')[5], 10)
   }];
@@ -204,7 +212,7 @@ function getMoveHistory(
     if (parentMove) {
       moves.unshift({
         san: parentMove.san,
-        uci: parentMove.from + parentMove.to + (parentMove.promotion?.toLowerCase() || ''),
+        uci: toUci(parentMove),
         turn: parentMove.turn,
         moveNumber: parseInt(parentMove.before.split(' ')[5], 10)
       });

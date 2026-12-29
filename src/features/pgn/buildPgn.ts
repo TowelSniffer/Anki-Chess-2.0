@@ -1,6 +1,10 @@
 import { DEFAULT_POSITION } from 'chess.js';
 import type { CustomPgnGame, CustomPgnMove, CustomGameComment } from '$Types/ChessStructs';
 import { customNags } from '$features/pgn/nags';
+import { escapeTag } from '$features/pgn/pgnParsing';
+
+// What formatComment writes itself. Any other command in a comment is kept as it was
+const KNOWN_DIAGS = ['comment', 'colorFields', 'colorArrows', 'eval', 'clk', 'egt', 'emt', 'mct'];
 
 function formatNags(nags: string[] | undefined): string {
   if (!nags || nags.length === 0) return '';
@@ -23,6 +27,11 @@ function formatComment(comment: string | undefined, diag: CustomGameComment | un
     if (diag.egt) parts.push(`[%egt ${diag.egt}]`);
     if (diag.emt) parts.push(`[%emt ${diag.emt}]`);
     if (diag.mct) parts.push(`[%mct ${diag.mct}]`);
+    for (const [key, value] of Object.entries(diag)) {
+      // Names starting with _ are the template's own notes on a move (see CustomDiags)
+      if (KNOWN_DIAGS.includes(key) || key[0] === '_') continue;
+      if (typeof value === 'string' || typeof value === 'number') parts.push(`[%${key} ${value}]`);
+    }
   }
 
   if (parts.length === 0) return '';
@@ -87,7 +96,7 @@ export function buildPositionPgn(game: CustomPgnGame, fen: string): string {
 
       const value = typeof rawValue === 'object' ? rawValue?.value : rawValue;
       if (value && typeof value === 'string') {
-        pgn += `[${key} "${value}"]\n`;
+        pgn += `[${key} "${escapeTag(value)}"]\n`;
       }
     }
   }
@@ -114,7 +123,7 @@ export function buildMovePgn(game: CustomPgnGame, move: CustomPgnMove): string {
 
       const value = typeof rawValue === 'object' ? rawValue?.value : rawValue;
       if (value && typeof value === 'string') {
-        pgn += `[${key} "${value}"]\n`;
+        pgn += `[${key} "${escapeTag(value)}"]\n`;
       }
     }
   }
@@ -151,7 +160,7 @@ export function buildPgn(game: CustomPgnGame): string {
       const value = typeof rawValue === 'object' ? rawValue?.value : rawValue;
 
       if (key[0] !== '_' && value && typeof value === 'string') {
-        pgn += `[${key} "${value}"]\n`;
+        pgn += `[${key} "${escapeTag(value)}"]\n`;
       }
     }
     pgn += '\n';
