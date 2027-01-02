@@ -7,7 +7,9 @@ on:
 jobs:
   test:
     timeout-minutes: 60
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Playwright only installs on the versions it knows. Before moving to a
+    # newer one, update @playwright/test to a release that supports it.
+    runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-node@v4
