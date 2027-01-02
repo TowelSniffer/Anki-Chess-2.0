@@ -54,13 +54,7 @@
   // otherwise the one saved in the PGN
   const showEval = $derived(position === 'top' && gameStore.boardMode === 'Viewer');
   const engineEval = $derived(showEval ? readEval(engineStore.getCachedEval(gameStore.fen)) : null);
-  const pgnEval = $derived.by(() => {
-    if (!showEval) return null;
-    const diag = gameStore.currentMove
-      ? gameStore.currentMove.commentDiag
-      : gameStore.rootGame?.gameComment;
-    return readEval(diag?.eval);
-  });
+  const pgnEval = $derived(showEval ? readEval(gameStore.savedEval) : null);
   const evaluation = $derived(engineEval ?? pgnEval);
   // Holds the place while the engine starts on a new position, so the bar doesn't jump
   const evalPending = $derived(

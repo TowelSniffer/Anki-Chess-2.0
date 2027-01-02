@@ -19,6 +19,7 @@
 <script lang="ts">
   import { marked } from 'marked';
   import { clickOutside } from '$utils/toolkit/clickOutside';
+  import { FoldingSidebar } from '$utils/toolkit/foldingSidebar.svelte';
   import IconArrowRight from '~icons/material-symbols/keyboard-arrow-right';
   import IconClose from '~icons/material-symbols/close';
 
@@ -34,22 +35,8 @@
 
   const getSections = () => sections;
   let activeTabId = $state(getSections()[0]?.id);
-  let isPortrait = $state(false);
-  let isSidebarCollapsed = $state(false);
-  let touchStartX = $state(0);
+  const sidebar = new FoldingSidebar();
   let activeSection = $derived(sections.find((s) => s.id === activeTabId) || sections[0]);
-
-  // Track Orientation
-  $effect(() => {
-    const mql = window.matchMedia('(orientation: portrait)');
-    const onChange = (e: MediaQueryListEvent | MediaQueryList) => {
-      isPortrait = e.matches;
-      isSidebarCollapsed = e.matches; // Auto-collapse initially in portrait
-    };
-    onChange(mql);
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
-  });
 
   // Action to append modal to body
   function portal(node: HTMLElement) {
@@ -60,19 +47,6 @@
       },
     };
   }
-
-  function handleTouchStart(e: TouchEvent) {
-    touchStartX = e.changedTouches[0].screenX;
-  }
-
-  function handleTouchEnd(e: TouchEvent) {
-    const touchEndX = e.changedTouches[0].screenX;
-    if (!isPortrait) return;
-
-    const swipeDistance = touchEndX - touchStartX;
-    if (swipeDistance > 50) isSidebarCollapsed = false; // Swipe right to expand
-    if (swipeDistance < -50) isSidebarCollapsed = true; // Swipe left to collapse
-  }
 </script>
 
 {#if isOpen}
@@ -80,8 +54,8 @@
     <div
       class="modal-container tappable"
       use:clickOutside={onClose}
-      ontouchstart={handleTouchStart}
-      ontouchend={handleTouchEnd}
+      ontouchstart={sidebar.ontouchstart}
+      ontouchend={sidebar.ontouchend}
       role="dialog"
       aria-modal="true"
       tabindex="-1"
@@ -98,24 +72,20 @@
       <div class="modal-body">
         <nav
           class="modal-sidebar"
-          class:collapsed={isPortrait && isSidebarCollapsed}
-          onpointerenter={(e) => {
-            if (isPortrait && e.pointerType === 'mouse') isSidebarCollapsed = false;
-          }}
-          onpointerleave={(e) => {
-            if (isPortrait && e.pointerType === 'mouse') isSidebarCollapsed = true;
-          }}
+          class:collapsed={sidebar.isFolded}
+          onpointerenter={sidebar.onpointerenter}
+          onpointerleave={sidebar.onpointerleave}
         >
-          {#if isPortrait}
+          {#if sidebar.canFold}
             <button
               class="collapse-btn"
               onclick={(e) => {
                 e.stopPropagation();
-                isSidebarCollapsed = !isSidebarCollapsed;
+                sidebar.toggle();
               }}
               aria-label="Toggle Sidebar"
             >
-              <span class="arrow-icon" class:flipped={!isSidebarCollapsed}>
+              <span class="arrow-icon" class:flipped={!sidebar.isFolded}>
                 <IconArrowRight />
               </span>
             </button>
@@ -127,9 +97,9 @@
               class:active={activeTabId === section.id}
               onclick={() => {
                 activeTabId = section.id;
-                if (isPortrait) isSidebarCollapsed = true;
+                sidebar.fold();
               }}
-              title={isPortrait && isSidebarCollapsed ? section.label : ''}
+              title={sidebar.isFolded ? section.label : ''}
             >
               {#if typeof section.icon === 'string'}
                 <span class="material-symbols-sharp">{section.icon}</span>
@@ -144,9 +114,7 @@
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <main
           class="modal-content"
-          onclick={() => {
-            if (isPortrait && !isSidebarCollapsed) isSidebarCollapsed = true;
-          }}
+          onclick={sidebar.fold}
         >
           {#if activeSection}
             {#if activeSection.items}

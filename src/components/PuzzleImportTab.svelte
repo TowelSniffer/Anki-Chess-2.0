@@ -102,16 +102,7 @@
   // start with the opponent's move. Follows the chosen note type; can be overridden.
   const noteTypeFlips = (name: string) =>
     !!modelConfigs.find((m) => m.modelName === name)?.cards[0]?.config?.flipPgn;
-  // svelte-ignore state_referenced_locally
-  let leadIn = $state(noteTypeFlips(noteType));
-  // svelte-ignore state_referenced_locally
-  let lastNoteType = noteType;
-  $effect(() => {
-    if (noteType !== lastNoteType) {
-      lastNoteType = noteType;
-      leadIn = noteTypeFlips(noteType);
-    }
-  });
+  let leadIn = $derived(noteTypeFlips(noteType));
 
   const shown = $derived(
     rows.filter(

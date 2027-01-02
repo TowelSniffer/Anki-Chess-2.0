@@ -1,3 +1,8 @@
+<script module lang="ts">
+  // Kept from one tree to the next
+  const kept = $state({ maxDepth: 3, margin: 30, heroOnly: true });
+</script>
+
 <script lang="ts">
   import type { Color } from 'chess.js';
   import CustomInputs from './CustomInputs.svelte'; // Adjust path if needed
@@ -7,13 +12,11 @@
   import { batchEngineOptions } from '$utils/configs/menu';
 
   let {
-    isOpen = false,
     currentTurn,
     engines = [],
     onClose,
     onRun,
   }: {
-    isOpen: boolean;
     currentTurn: Color;
     /** Installed addon engines, for the engine choice */
     engines?: any[];
@@ -22,121 +25,101 @@
   } = $props();
 
   // --- Form State ---
-  let maxDepth = $state(3);
-  // Engine and move time start from the batch defaults (Engine menu) each time the dialog
-  // opens; changing them here applies to this run only
-  let moveTime = $state(500);
-  let engineIndex = $state(SAME_AS_ACTIVE_ENGINE);
-  $effect(() => {
-    if (!isOpen) return;
-    moveTime = Math.round((Number(userConfig.opts.batchMoveTime) || 0.5) * 1000);
-    engineIndex = userConfig.opts.batchEngineIndex ?? SAME_AS_ACTIVE_ENGINE;
-  });
-  let margin = $state(30);
-  let heroOnly = $state(true);
-  // Starts as the side to move each time the dialog opens
-  let heroColorSelection = $state<Color>('w');
-  $effect(() => {
-    if (isOpen) heroColorSelection = currentTurn;
-  });
+  // Engine and move time start from the batch defaults (Engine menu), the colour as the side to
+  // move. Changing them here applies to this run only.
+  let engineIndex = $state(userConfig.opts.batchEngineIndex ?? SAME_AS_ACTIVE_ENGINE);
+  let moveTime = $state(Math.round((Number(userConfig.opts.batchMoveTime) || 0.5) * 1000));
+  // svelte-ignore state_referenced_locally
+  let heroColor = $state<Color>(currentTurn);
 
   function handleRun() {
-    onRun({
-      maxDepth,
-      moveTime,
-      margin,
-      heroOnly,
-      heroColor: heroColorSelection,
-      engineIndex,
-    });
+    onRun({ ...kept, moveTime, heroColor, engineIndex });
     onClose();
   }
 </script>
 
-{#if isOpen}
-  <div class="modal-backdrop tappable" onclick={onClose} role="presentation">
-    <!-- svelte-ignore a11y_click_events_have_key_events (only stops clicks reaching the backdrop) -->
-    <div
-      class="modal-surface tappable"
-      onclick={(e) => e.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Build Tree"
-      tabindex="-1"
-    >
-      <div class="modal-header">
-        <h3>Build Tree</h3>
-      </div>
+<div class="modal-backdrop tappable" onclick={onClose} role="presentation">
+  <!-- svelte-ignore a11y_click_events_have_key_events (only stops clicks reaching the backdrop) -->
+  <div
+    class="modal-surface tappable"
+    onclick={(e) => e.stopPropagation()}
+    role="dialog"
+    aria-modal="true"
+    aria-label="Build Tree"
+    tabindex="-1"
+  >
+    <div class="modal-header">
+      <h3>Build Tree</h3>
+    </div>
 
-      <div class="modal-body">
-        {#if engines.length > 0}
-          <CustomInputs
-            type="select"
-            label="Engine"
-            value={engineIndex}
-            onChange={(val) => (engineIndex = val)}
-            options={batchEngineOptions(engines)}
-          />
-        {/if}
+    <div class="modal-body">
+      {#if engines.length > 0}
         <CustomInputs
-          type="number"
-          label="Max Depth"
-          min={1}
-          max={10}
-          step={1}
-          width={'100%'}
-          value={maxDepth}
-          onChange={(val) => (maxDepth = val)}
+          type="select"
+          label="Engine"
+          value={engineIndex}
+          onChange={(val) => (engineIndex = val)}
+          options={batchEngineOptions(engines)}
         />
+      {/if}
+      <CustomInputs
+        type="number"
+        label="Max Depth"
+        min={1}
+        max={10}
+        step={1}
+        width={'100%'}
+        value={kept.maxDepth}
+        onChange={(val) => (kept.maxDepth = val)}
+      />
 
+      <CustomInputs
+        type="number"
+        label="Move Time (ms)"
+        min={10}
+        max={5000}
+        step={50}
+        value={moveTime}
+        onChange={(val) => (moveTime = val)}
+      />
+
+      <CustomInputs
+        type="number"
+        label="CP Cutoff"
+        min={0}
+        max={1000}
+        step={10}
+        value={kept.margin}
+        onChange={(val) => (kept.margin = val)}
+      />
+
+      <CustomInputs
+        type="toggle"
+        label="Asymmetric Branching"
+        value={kept.heroOnly}
+        onChange={(val) => (kept.heroOnly = val)}
+      />
+
+      {#if kept.heroOnly}
         <CustomInputs
-          type="number"
-          label="Move Time (ms)"
-          min={10}
-          max={5000}
-          step={50}
-          value={moveTime}
-          onChange={(val) => (moveTime = val)}
+          type="select"
+          label="Branch Color"
+          value={heroColor}
+          onChange={(val) => (heroColor = val)}
+          options={[
+            { label: 'White', value: 'w' },
+            { label: 'Black', value: 'b' },
+          ]}
         />
+      {/if}
+    </div>
 
-        <CustomInputs
-          type="number"
-          label="CP Cutoff"
-          min={0}
-          max={1000}
-          step={10}
-          value={margin}
-          onChange={(val) => (margin = val)}
-        />
-
-        <CustomInputs
-          type="toggle"
-          label="Asymmetric Branching"
-          value={heroOnly}
-          onChange={(val) => (heroOnly = val)}
-        />
-
-        {#if heroOnly}
-          <CustomInputs
-            type="select"
-            label="Branch Color"
-            value={heroColorSelection}
-            onChange={(val) => (heroColorSelection = val)}
-            options={[
-              { label: 'White', value: 'w' },
-              { label: 'Black', value: 'b' },
-            ]}
-          />
-        {/if}
-      </div>
-
-      <div class="modal-actions">
-        <button class="btn-cancel" onclick={onClose}>Cancel</button>
-        <button class="btn-run" onclick={handleRun}>Run Search</button>
-      </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick={onClose}>Cancel</button>
+      <button class="btn-run" onclick={handleRun}>Run Search</button>
     </div>
   </div>
-{/if}
+</div>
 
 <style lang="scss">
   .modal-backdrop {

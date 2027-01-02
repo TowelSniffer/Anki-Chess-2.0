@@ -162,13 +162,14 @@
   </div>
 {/if}
 
-<AdaptiveTreeModal
-  isOpen={showAdaptiveModal}
-  currentTurn={gameStore.turn}
-  engines={engineStore.localEngines}
-  onClose={() => (showAdaptiveModal = false)}
-  onRun={(options) => gameStore.batch.buildTree(options)}
-/>
+{#if showAdaptiveModal}
+  <AdaptiveTreeModal
+    currentTurn={gameStore.turn}
+    engines={engineStore.localEngines}
+    onClose={() => (showAdaptiveModal = false)}
+    onRun={(options) => gameStore.batch.buildTree(options)}
+  />
+{/if}
 
 <style lang="scss">
   button {

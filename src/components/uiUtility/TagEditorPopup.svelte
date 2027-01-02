@@ -9,30 +9,16 @@
 
   const blocklist = ['messages', 'Result', 'EngineCard'];
 
-  // Initialize with standard keys, pulling existing values from the store
-  let formTags = $state<Record<string, string>>({});
-  let newTagKey = $state('');
-
-  $effect(() => {
+  /** The standard tags, and the others this game has */
+  function readTags(): Record<string, string> {
     const current = gameStore.rootGame?.tags || {};
-    const init: Record<string, string> = {};
+    const others = Object.keys(current).filter((key) => !key.startsWith('_') && !blocklist.includes(key));
+    const text = (val: any) => (typeof val === 'object' ? val?.value : val) || ''; // a date is an object
+    return Object.fromEntries([...standardKeys, ...others].map((key) => [key, text(current[key])]));
+  }
 
-    // Combine standard keys + any custom ones found in the parsed PGN
-    const allKeys = Array.from(
-      new Set([
-        ...standardKeys,
-        ...Object.keys(current).filter((key) => !key.startsWith('_') && !blocklist.includes(key)),
-      ])
-    );
-
-    allKeys.forEach((key) => {
-      const val = current[key];
-      // Handle the Date object anomaly
-      init[key] = typeof val === 'object' ? val?.value || '' : val || '';
-    });
-
-    formTags = init;
-  });
+  let formTags = $state(readTags());
+  let newTagKey = $state('');
 
   function save() {
     if (!gameStore.rootGame) return;

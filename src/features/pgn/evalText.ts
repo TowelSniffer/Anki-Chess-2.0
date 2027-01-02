@@ -3,6 +3,14 @@ export function winChance(centipawns: number): number {
   return 100 / (1 + Math.pow(10, -centipawns / 400));
 }
 
+/** White's winning chance (0-100) for an [%eval] comment in a PGN. Null when it doesn't have one. */
+export function savedWinChance(raw: string | number | null | undefined): number | null {
+  const saved = readEval(raw);
+  if (!saved) return null;
+  if (saved.text.startsWith('#')) return saved.side === 'w' ? 100 : 0;
+  return winChance(parseFloat(String(raw)) * 100);
+}
+
 export interface EvalText {
   text: string; // "+0.35", "-12.4", "#3", "#-3": from White's side, as in PGN [%eval] comments
   side: 'w' | 'b' | null; // who is better, null when level

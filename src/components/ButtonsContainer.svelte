@@ -22,7 +22,7 @@
   import IconChapters from '~icons/material-symbols/format-list-bulleted';
 
   import { getOptionsData } from '$utils/configs/menu';
-  import { getContext } from 'svelte';
+  import { getContext, onDestroy } from 'svelte';
   import { openExplorer } from '$anki/actions';
   import { onStudySent } from '$anki/addon';
   import { isEditorPage } from '$anki/pageData';
@@ -47,13 +47,14 @@
   let showImporter = $state(false);
   /** The study sent from the add-on's Lichess window, for the import window to open */
   let sentStudy = $state.raw<{ id: string } | null>(null);
-  $effect(() => {
-    if (!isEditorWindow) return;
-    return onStudySent((id) => {
-      sentStudy = { id };
-      showImporter = true;
-    });
-  });
+  if (isEditorWindow) {
+    onDestroy(
+      onStudySent((id) => {
+        sentStudy = { id };
+        showImporter = true;
+      }),
+    );
+  }
   let showChapters = $state(false);
 
   /*

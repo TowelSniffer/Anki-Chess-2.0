@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { readEval } from '$features/pgn/evalText';
+import { readEval, savedWinChance } from '$features/pgn/evalText';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 
@@ -16,4 +16,14 @@ test('reads the ways a PGN writes an evaluation', () => {
   expect(readEval('')).toBeNull();
   expect(readEval('?')).toBeNull();
   expect(readEval(undefined)).toBeNull();
+});
+
+test("gives White's winning chance for a saved evaluation", () => {
+  expect(savedWinChance('0.0')).toBe(50);
+  expect(savedWinChance(0)).toBe(50);
+  expect(savedWinChance('4,20')).toBeCloseTo(90.9, 1); // with the depth
+  expect(savedWinChance(-4)).toBeCloseTo(9.1, 1);
+  expect(savedWinChance('#+3')).toBe(100);
+  expect(savedWinChance('#-3')).toBe(0);
+  for (const none of ['', '?', null, undefined]) expect(savedWinChance(none)).toBeNull();
 });

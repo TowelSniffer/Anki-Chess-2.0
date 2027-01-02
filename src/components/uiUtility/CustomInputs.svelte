@@ -65,14 +65,6 @@
     }
   }
 
-  $effect(() => {
-    document.addEventListener('click', handleClickOutside);
-
-    return () => {
-      document.removeEventListener('click', handleClickOutside);
-    };
-  });
-
   // --- Number Logic ---
   function handleNumberInput(e: Event) {
     const target = e.currentTarget as HTMLInputElement;
@@ -117,6 +109,8 @@
     );
   });
 </script>
+
+<svelte:document onclick={handleClickOutside} />
 
 {#snippet itemIcon(iconProp: Component | string | undefined)}
   {#if typeof iconProp === 'string'}

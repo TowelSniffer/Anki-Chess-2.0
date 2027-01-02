@@ -150,15 +150,14 @@ function markPlayed(store: GameStore): void {
   addNag(move, '$1000');
   if (move.nag!.some((n) => blunderNags.includes(n) || n === '$6')) {
     addNag(move, '$1001');
-    store.mistakes++;
+    store.addMistake({ isWrong: false });
     store.failPuzzle();
   }
   store.saveMovesToStorage();
 }
 
 function playWrongMove(store: GameStore, move: Move): void {
-  store.mistakes++;
-  store.mistakesOnMove++;
+  store.addMistake({ isWrong: true });
   store.scorePuzzle();
   const isFailed = store.mistakesOnMove > store.getUserConfig.handicap;
 

@@ -6,7 +6,7 @@
   import IconAdd from '~icons/material-symbols/add';
   import IconSave from '~icons/material-symbols/save-sharp';
   import CustomInputs from '$components/uiUtility/CustomInputs.svelte';
-  import { getContext, untrack } from 'svelte';
+  import { getContext } from 'svelte';
 
   const gameStore = getContext<GameStore>('GAME_STORE');
 
@@ -25,16 +25,24 @@
   let selectedDeckIdx = $state(lastDeckIndex);
   let selectedNoteIdx = $state(lastNoteTypeIndex);
 
-  // Sync to Python config whenever dropdowns change
-  $effect(() => {
-    if (editNote) return;
-    const selectedModel = noteTypes[selectedNoteIdx];
-    if (decks[selectedDeckIdx] && selectedModel) {
-      saveExportTargets(decks[selectedDeckIdx], selectedModel.name);
+  /** Remembers what is chosen, in the add-on's config */
+  function saveTargetChoice() {
+    const deck = decks[selectedDeckIdx];
+    const noteType = noteTypes[selectedNoteIdx];
+    if (!editNote && deck && noteType) saveExportTargets(deck, noteType.name);
+  }
+  saveTargetChoice();
 
-      untrack(() => (chapters.isCloze = !!selectedModel.isCloze));
-    }
-  });
+  function chooseDeck(index: number) {
+    selectedDeckIdx = index;
+    saveTargetChoice();
+  }
+
+  function chooseNoteType(index: number) {
+    selectedNoteIdx = index;
+    chapters.isCloze = !!noteTypes[index].isCloze;
+    saveTargetChoice();
+  }
 
   // What the editor resets to once a card is created: one empty flashcard chapter
   const BLANK_CARD_PGN = '[StudyName "Flashcards"]\n\n*';
@@ -138,14 +146,14 @@
       type="select"
       label="Deck"
       value={selectedDeckIdx}
-      onChange={(val) => (selectedDeckIdx = val)}
+      onChange={chooseDeck}
       options={deckOptions}
     />
     <CustomInputs
       type="select"
       label="Note"
       value={selectedNoteIdx}
-      onChange={(val) => (selectedNoteIdx = val)}
+      onChange={chooseNoteType}
       options={noteOptions}
     />
   {/if}

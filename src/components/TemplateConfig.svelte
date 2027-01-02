@@ -18,6 +18,7 @@
   } from '$anki/addon';
   import { allCardConfigs, cardTemplate } from '$anki/pageData';
   import { clickOutside } from '$utils/toolkit/clickOutside';
+  import { FoldingSidebar } from '$utils/toolkit/foldingSidebar.svelte';
 
   import IconAdd from '~icons/material-symbols/add';
   import IconDelete from '~icons/material-symbols/delete';
@@ -29,21 +30,7 @@
   // DEV OVERLAY PROP
   let { onClose = undefined }: { onClose?: () => void } = $props();
 
-  let isPortrait = $state(false);
-  let isSidebarCollapsed = $state(false);
-  let touchStartX = $state(0);
-
-  // Track Orientation
-  $effect(() => {
-    const mql = window.matchMedia('(orientation: portrait)');
-    const onChange = (e: MediaQueryListEvent | MediaQueryList) => {
-      isPortrait = e.matches;
-      isSidebarCollapsed = e.matches;
-    };
-    onChange(mql);
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
-  });
+  const sidebar = new FoldingSidebar();
 
   // Load Data
   let initialModels = allCardConfigs();
@@ -96,31 +83,23 @@
 
   let hasChanges = $derived(currentPayloadJSON !== initialPayloadJSON);
 
-  $effect(() => {
-    if (activeCard) {
-      userConfig.opts = { ...activeCard.config };
-    }
-  });
+  /** Shows the settings of a card. They are edited in userConfig, so the app follows them. */
+  function openCard(modelIdx: number, cardIdx: number) {
+    activeModelIdx = modelIdx;
+    activeCardIdx = cardIdx;
+    if (activeCard) userConfig.opts = { ...activeCard.config };
+  }
+  openCard(0, 0);
 
-  function handleTouchStart(e: TouchEvent) {
-    touchStartX = e.changedTouches[0].screenX;
+  /** Puts the edited settings back in the list. Not after removing the open card from it: they
+   *  would end up in the one that took its place. */
+  function keepEdits() {
+    if (activeCard) activeCard.config = $state.snapshot(userConfig.opts);
   }
 
-  function handleTouchEnd(e: TouchEvent) {
-    const touchEndX = e.changedTouches[0].screenX;
-    if (!isPortrait) return;
-
-    const swipeDistance = touchEndX - touchStartX;
-    if (swipeDistance > 50) isSidebarCollapsed = false; // Swipe right to expand
-    if (swipeDistance < -50) isSidebarCollapsed = true; // Swipe left to collapse
-  }
-
-  function switchCard(newModelIdx: number, newCardIdx: number) {
-    if (activeCard) {
-      activeCard.config = $state.snapshot(userConfig.opts);
-    }
-    activeModelIdx = newModelIdx;
-    activeCardIdx = newCardIdx;
+  function switchCard(modelIdx: number, cardIdx: number) {
+    keepEdits();
+    openCard(modelIdx, cardIdx);
   }
 
   // Fetch Menu Layout
@@ -271,7 +250,7 @@
       updateBaselineStructure('deleteModel');
 
       models.splice(activeModelIdx, 1);
-      switchCard(0, 0);
+      openCard(0, 0);
     }
   }
 
@@ -282,14 +261,12 @@
       updateBaselineStructure('deleteCard');
 
       activeModel.cards.splice(activeCardIdx, 1);
-      switchCard(activeModelIdx, 0);
+      openCard(activeModelIdx, 0);
     }
   }
 
   async function saveToAnki() {
-    if (activeCard) {
-      activeCard.config = $state.snapshot(userConfig.opts);
-    }
+    keepEdits();
 
     if (await waitForAnkiDesktop()) {
       try {
@@ -318,8 +295,8 @@
 <div
   class="addon-layout"
   role="presentation"
-  ontouchstart={handleTouchStart}
-  ontouchend={handleTouchEnd}
+  ontouchstart={sidebar.ontouchstart}
+  ontouchend={sidebar.ontouchend}
   use:clickOutside={() => onClose?.()}
 >
   <header class="header-bar">
@@ -414,24 +391,20 @@
   <div class="main-body">
     <nav
       class="sidebar"
-      class:collapsed={isPortrait && isSidebarCollapsed}
-      onpointerenter={(e) => {
-        if (isPortrait && e.pointerType === 'mouse') isSidebarCollapsed = false;
-      }}
-      onpointerleave={(e) => {
-        if (isPortrait && e.pointerType === 'mouse') isSidebarCollapsed = true;
-      }}
+      class:collapsed={sidebar.isFolded}
+      onpointerenter={sidebar.onpointerenter}
+      onpointerleave={sidebar.onpointerleave}
     >
-      {#if isPortrait}
+      {#if sidebar.canFold}
         <button
           class="collapse-btn"
           onclick={(e) => {
             e.stopPropagation();
-            isSidebarCollapsed = !isSidebarCollapsed;
+            sidebar.toggle();
           }}
           aria-label="Toggle Sidebar"
         >
-          <span class="arrow-icon" class:flipped={!isSidebarCollapsed}>
+          <span class="arrow-icon" class:flipped={!sidebar.isFolded}>
             <IconArrowRight />
           </span>
         </button>
@@ -443,9 +416,9 @@
           class:active={activeTab?.label === tab.label}
           onclick={() => {
             activeTabLabel = tab.label;
-            if (isPortrait) isSidebarCollapsed = true;
+            sidebar.fold();
           }}
-          title={isPortrait && isSidebarCollapsed ? tab.label : ''}
+          title={sidebar.isFolded ? tab.label : ''}
         >
           {#if tab.icon}
             <span class="tab-icon">
@@ -466,9 +439,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <main
       class="content-area"
-      onclick={() => {
-        if (isPortrait && !isSidebarCollapsed) isSidebarCollapsed = true;
-      }}
+      onclick={sidebar.fold}
     >
       {#key activeTabLabel}
         {#if activeTab && activeTab.children}

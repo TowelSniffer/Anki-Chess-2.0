@@ -127,8 +127,6 @@
     return null;
   });
 
-  $inspect(lastOpeningMatch);
-
   const tags = $derived.by(() => {
     const rawTags = gameStore.rootGame?.tags;
     if (!rawTags) return undefined;
@@ -237,6 +235,7 @@
 
   // Auto-scroll to current move logic
   $effect(() => {
+    if (isVariation) return; // the list they are all in does it
     // We depend on currentPgnPathKey to trigger the scroll
     const activeKey = currentPgnPathKey;
     const activeEl = document.querySelector(`[data-path-key="${activeKey}"]`);
@@ -968,7 +967,9 @@
 {/if}
 
 {#if editingTags}
-  <TagEditorPopup onClose={() => (editingTags = false)} />
+  {#key gameStore.rootGame}
+    <TagEditorPopup onClose={() => (editingTags = false)} />
+  {/key}
 {/if}
 
 <style lang="scss">

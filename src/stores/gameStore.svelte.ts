@@ -110,6 +110,8 @@ export class GameStore {
   /** Wrong moves in this attempt at the puzzle, and how many of them on the current move */
   mistakes = $state(0);
   mistakesOnMove = $state(0);
+  /** Set to flash the board's border in a colour. The board clears it when the flash is over. */
+  borderFlash = $state<PuzzleScored>(null);
   // Call PromotePopup
   pendingPromotion = $state<{ from: Square; to: Square } | null>(null);
   parseError = $state<string | null>(null);
@@ -156,6 +158,7 @@ export class GameStore {
       this.#storage.set('chess_clock', String(Math.round(remainingMs)));
     };
     this.timerStore.onTimeOut = () => {
+      this.borderFlash = 'fail';
       this.scorePuzzle();
       if (this.getUserConfig.timerAdvance) showViewer();
     };
@@ -187,6 +190,7 @@ export class GameStore {
       this.analysePosition();
 
       this.mistakesOnMove = 0;
+      if (this.isPuzzleComplete) this.borderFlash = this.puzzleScore;
     });
 
     // Set cg config
@@ -445,6 +449,12 @@ export class GameStore {
     return (
       this.currentMove?.isCheckmate || this.currentMove?.isStalemate || this.currentMove?.isDraw
     );
+  }
+
+  /** The [%eval] written in the PGN for the open position */
+  get savedEval() {
+    const comment = this.currentMove ? this.currentMove.commentDiag : this.rootGame?.gameComment;
+    return comment?.eval;
   }
 
   /** The last named opening on the way to the open position */
@@ -860,6 +870,13 @@ export class GameStore {
   }
 
   // --- Scoring ---
+
+  /** Counts a move that fails or costs the user. isWrong: one they have to take back. */
+  addMistake({ isWrong }: { isWrong: boolean }) {
+    this.mistakes++;
+    if (isWrong) this.mistakesOnMove++;
+    this.borderFlash = 'fail';
+  }
 
   /** Call when something happens that can settle the score: a mistake, time out, the last move */
   scorePuzzle() {
