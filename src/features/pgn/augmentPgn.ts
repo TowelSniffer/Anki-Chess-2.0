@@ -2,6 +2,7 @@ import type { Move } from 'chess.js';
 import type { SanPromotions, CustomPgnMove, PgnPath, LineTraversalContext, ResultTypes, CustomDiags } from '$Types/ChessStructs';
 import { Chess } from 'chess.js';
 import { navigatePrevMove } from '$features/pgn/pgnNavigate';
+import { locate } from '$features/pgn/treeEdits';
 import { NULL_MOVE } from '$features/pgn/pgnParsing';
 
 /** A null move as UCI writes it. Engines don't take it as input, see EngineStore */
@@ -87,17 +88,11 @@ export function addMoveToPgn(
     nextPathCandidate = currentPath.with(-1, last + 1);
   }
 
-  // check for Collision (ergo. new variation)
+  // Another move was played there already: this is a new variation on it
   const collisionMove = moveMap.get(nextPathCandidate.join(','));
-  const isVariation = collisionMove && collisionMove.turn === move.color;
-
-  let nextMovePath: PgnPath = nextPathCandidate;
-
-  if (isVariation) {
-    if (!collisionMove.variations) collisionMove.variations = [];
-    const newVarIndex = collisionMove.variations.length;
-    nextMovePath = [...nextPathCandidate, 'v', newVarIndex, 0];
-  }
+  const nextMovePath: PgnPath = collisionMove
+    ? [...nextPathCandidate, 'v', (collisionMove.variations ??= []).length, 0]
+    : nextPathCandidate;
 
   // Calculate threefold repetition by walking back up the specific path
   let contextPath = currentPath;
@@ -129,58 +124,11 @@ export function addMoveToPgn(
 
   const newCustomPgnMove = buildCustomPgnMove(move, nextMovePath, gameState, moveContext, history);
 
-  // update the tree AND update map with proxy
-  // must push to the store first, then retrieve the PROXY from the store to put in the map.
-  if (isVariation) {
-    // add as new Variation
-    // push a new array containing the move
-    collisionMove!.variations.push([newCustomPgnMove]);
-
-    // retrieve the proxy: last variation array -> first move in that array
-    const newVarLine = collisionMove!.variations.at(-1);
-    const addedMoveProxy = newVarLine![0];
-
-    moveMap.set(nextMovePath.join(','), addedMoveProxy);
-  } else if (nextMovePath.length === 1) {
-    // mainline move (e.g. 1. e4)
-    rootMoves.push(newCustomPgnMove);
-
-    // retrieve the proxy after to ensure moveMap is consistent with rootMoves $state rune
-    const addedMoveProxy = rootMoves.at(-1)!;
-
-    moveMap.set(nextMovePath.join(','), addedMoveProxy);
-  } else {
-    // appending to an existing line
-    const variationRootPath = nextMovePath.slice(0, -3);
-
-    if (
-      variationRootPath.length === 0 &&
-      nextMovePath.length > 1 &&
-      typeof nextMovePath[1] === 'number'
-    ) {
-      // extending root main line
-      rootMoves.push(newCustomPgnMove);
-      const addedMoveProxy = rootMoves.at(-1)!;
-      moveMap.set(nextMovePath.join(','), addedMoveProxy);
-    } else if (variationRootPath.length > 0) {
-      // extending a variation
-      const lineParent = moveMap.get(variationRootPath.join(','));
-      const varIndex = nextMovePath.at(-2) as number;
-
-      if (lineParent && lineParent.variations[varIndex]) {
-        lineParent.variations[varIndex].push(newCustomPgnMove);
-
-        // retrieve proxy
-        const addedMoveProxy = lineParent.variations[varIndex].at(-1)!;
-        moveMap.set(nextMovePath.join(','), addedMoveProxy);
-      }
-    } else if (nextMovePath.every((x) => typeof x === 'number')) {
-      // fallback for simple numeric path extension
-      rootMoves.push(newCustomPgnMove);
-      const addedMoveProxy = rootMoves.at(-1)!;
-      moveMap.set(nextMovePath.join(','), addedMoveProxy);
-    }
-  }
+  collisionMove?.variations.push([]);
+  const { line } = locate(rootMoves, nextMovePath)!;
+  line.push(newCustomPgnMove);
+  // What is in the tree now: with the tree in $state, that isn't the object put into it
+  moveMap.set(nextMovePath.join(','), line.at(-1)!);
 
   return nextMovePath;
 }

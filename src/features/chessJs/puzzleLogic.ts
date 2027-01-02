@@ -8,7 +8,7 @@ import { isPuzzleMode } from './boardModes';
 import { getLegalMove, type MoveInput } from './chessFunctions';
 import { showViewer } from '$anki/actions';
 import { setTrackedTimeout } from '$utils/toolkit/whiteElephantDraw';
-import { blunderNags } from '$features/pgn/nags';
+import { addNag, blunderNags } from '$features/pgn/nags';
 
 // --- Helper Functions ---
 
@@ -147,10 +147,9 @@ function playRightMove(store: GameStore, path: PgnPath): void {
 function markPlayed(store: GameStore): void {
   const move = store.currentMove;
   if (!move) return;
-  move.nag ??= [];
-  if (!move.nag.includes('$1000')) move.nag.push('$1000');
-  if (move.nag.some((n) => blunderNags.includes(n) || n === '$6')) {
-    move.nag.push('$1001');
+  addNag(move, '$1000');
+  if (move.nag!.some((n) => blunderNags.includes(n) || n === '$6')) {
+    addNag(move, '$1001');
     store.mistakes++;
     store.failPuzzle();
   }

@@ -2,7 +2,9 @@ import type { Color } from 'chess.js';
 import type { CustomPgnMove, PgnPath } from '$Types/ChessStructs';
 import type { GameStore } from '$stores/gameStore.svelte';
 import type { EnginePosition } from '$stores/engineStore.svelte';
+import { openPosition } from '$features/chessJs/positions';
 import { writeEval } from '$features/pgn/evalText';
+import { addNag } from '$features/pgn/nags';
 import { classifyMove } from '$features/pgn/pgnParsing';
 import { GoodMoves } from './goodMoves';
 import { saveMoveEval, saveStartEval, setMoveEval } from './moveEvals';
@@ -103,7 +105,7 @@ export class BatchAnalysis {
     await this.#run('tree', options.engineIndex, async () => {
       await this.#explore(store.enginePosition, store.pgnPath, options.maxDepth, options);
       // The moves were added one by one: work out what depends on the whole tree
-      if (store.rootGame === this.#game) store.recalculateTree();
+      if (store.rootGame === this.#game) store.tree.refresh();
     });
   }
 
@@ -139,18 +141,18 @@ export class BatchAnalysis {
     const after = engineStore.getCachedWinChance(move.after);
     if (before === undefined || after === undefined) return; // 0 is a real chance: being mated
     const nag = classifyMove(before, after);
-    if (nag && !move.nag.includes(nag)) move.nag.push(nag);
+    if (nag) addNag(move, nag);
   }
 
   /** path: the move that led to the position */
   async #explore(pos: EnginePosition, path: PgnPath, depth: number, options: TreeOptions) {
-    const chess = this.#store.newChess(pos.fen);
+    const chess = openPosition(pos.fen);
     if (depth <= 0 || chess.isGameOver()) return;
     const turn = chess.turn();
 
     for (const { uci, score } of await this.#findGoodMoves(pos, options)) {
       if (this.#isOver) return;
-      const move = this.#store.addToTree(chess.move(uci), path);
+      const move = this.#store.tree.addOnce(chess.move(uci), path);
       chess.undo();
       setMoveEval(move, writeEval(turn === 'w' ? score.value : -score.value, score.isMate));
 
@@ -162,7 +164,7 @@ export class BatchAnalysis {
   /** The moves that are about as good as the best, or only the best for the side that gets one */
   async #findGoodMoves(pos: EnginePosition, options: TreeOptions) {
     const good = new GoodMoves(options.margin);
-    const chess = this.#store.newChess(pos.fen);
+    const chess = openPosition(pos.fen);
     const isOneEnough = options.heroOnly && chess.turn() !== options.heroColor;
     let moves = chess.moves({ verbose: true }).map((m) => m.from + m.to + (m.promotion ?? ''));
 

@@ -372,8 +372,7 @@
 
     const newText = target.textContent?.trim() || '';
 
-    // Pass undefined if empty to completely remove the comment
-    gameStore.setMoveComment(path, newText === '' ? undefined : newText);
+    gameStore.tree.setMoveComment(path, newText);
 
     editingCommentPath = null;
   }
@@ -387,8 +386,7 @@
 
     const newText = target.textContent?.trim() || '';
 
-    // NOTE: Call whatever method you use to set the `commentMove` property here
-    gameStore.setMoveLineComment(path, newText === '' ? undefined : newText);
+    gameStore.tree.setLineComment(path, newText);
     editingLineCommentPath = null;
   }
 
@@ -399,9 +397,7 @@
     if (!target.isContentEditable) return; // GUARD: Ignore teardown blur events
 
     const newText = target.textContent?.trim() || '';
-    const finalVal = newText === '' ? undefined : newText;
-
-    gameStore.setGameComment(finalVal);
+    gameStore.tree.setGameComment(newText);
 
     editingGameComment = false;
   }
@@ -428,7 +424,7 @@
     });
 
     // Recombine your clean user-toggled selections with the system tags
-    gameStore.setMoveNags(path, [...uiNags, ...internalNags]);
+    gameStore.tree.setNags(path, [...uiNags, ...internalNags]);
   }
 
   /**

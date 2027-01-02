@@ -14,6 +14,12 @@ export const blunderNags = ['$2', '$4', '$9', '$1001'];
 
 export const customNags = ['$1000', '$1001'];
 
+/** Marks a move, once */
+export function addNag(move: { nag?: string[] }, nag: NagKey) {
+  move.nag ??= [];
+  if (!move.nag.includes(nag)) move.nag.push(nag);
+}
+
 export const nags: NagMap = {
   $1: ['Good move', '!', nagImages.good],
   $2: ['Poor move', '?', nagImages.mistake],

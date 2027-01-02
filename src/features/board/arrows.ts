@@ -175,7 +175,7 @@ function getParentMove(path: PgnPath): PgnPath {
  */
 export function getSystemShapes(
   currentPath: PgnPath,
-  moveMap: Map<string, CustomPgnMove>,
+  tree: { get(path: PgnPath): CustomPgnMove | null },
   boardMode: BoardModes,
 ): CustomShape[] {
   const shapes: CustomShape[] = [];
@@ -183,10 +183,9 @@ export function getSystemShapes(
 
   const nextPath = boardMode === 'Viewer' ? navigateNextMove(currentPath) : currentPath;
 
-  const nextMoveKey = boardMode === 'Viewer' ? nextPath.join(',') : getParentMove(nextPath).join(',');
-  const mainMove = moveMap.get(nextMoveKey);
+  const mainMove = tree.get(boardMode === 'Viewer' ? nextPath : getParentMove(nextPath));
   if (!mainMove) return shapes;
-  const currentMove = moveMap.get(currentPath.join(',')) ?? null
+  const currentMove = tree.get(currentPath);
 
   // Variations (Alt Lines)
   if (mainMove.variations && mainMove.variations.length > 0) {

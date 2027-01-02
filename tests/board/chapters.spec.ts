@@ -1,7 +1,7 @@
 // The chapters of a note: in the PGN editor, where they are changed and saved, and in review.
 import { test, expect, type Page } from '@playwright/test';
-import { REQUIRED_BRIDGE_VERSION } from '../../src/anki/addon';
-import { openCard, play, showBack, store, turnEngineOn, type CardOptions } from '../support/card';
+import { openCard, play, showBack, store, turnEngineOn } from '../support/card';
+import { openEditor, run } from '../support/editor';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 
@@ -11,55 +11,6 @@ const card = (name: string, moves = '1. e4 e5') => chapter('Flashcards', name, m
 const context = (name: string, moves = '1. d4 d5') => chapter('Study', name, moves);
 const study = (...chapters: string[]) => chapters.join('\n\n');
 
-interface Note {
-  isCloze?: boolean;
-  /** Opened on a note that exists, rather than to make a new one */
-  isSaved?: boolean;
-}
-
-/** The add-on's PGN editor, in the dev server */
-async function openEditor(
-  page: Page,
-  pgn: string,
-  { isCloze = false, isSaved = true }: Note = {},
-  options: CardOptions = {},
-) {
-  await page.route('**/?review', async (route) => {
-    const body = await (await route.fetch()).text();
-    await route.fulfill({
-      contentType: 'text/html',
-      body: body.replace('id="chessRs-root"', 'id="chessRs-root" data-mode="pgn-editor"'),
-    });
-  });
-  await page.addInitScript(
-    ([pgn, isCloze, isSaved, bridge]) => {
-      const w = window as any;
-      w.ANKI_CHESS_BRIDGE_VERSION = bridge;
-      w.__EDITOR_PGN__ = pgn;
-      w.__ANKI_DECKS__ = ['Deck'];
-      w.__ANKI_NOTE_TYPES__ = ['Chess'];
-      w.__ANKI_MODELS_INFO__ = [{ name: 'Chess', isCloze, hasPgn: true }];
-      if (isSaved)
-        w.__EDITOR_NOTE__ = {
-          id: 1,
-          mod: 1,
-          isCloze,
-          deck: 'Deck',
-          noteType: 'Chess',
-          clozeField: '',
-        };
-      w.sent = [];
-      w.pycmd = (message: string) => w.sent.push(message);
-    },
-    [pgn, isCloze, isSaved, REQUIRED_BRIDGE_VERSION] as const,
-  );
-  page.on('dialog', (dialog) => dialog.accept());
-  await openCard(page, options);
-}
-
-/** Runs something on the game store: `g` */
-const run = (page: Page, code: string) =>
-  page.evaluate((code) => new Function('g', code)((window as any).gameStore), code);
 const row = (page: Page, name: string) =>
   page
     .locator('#editor-sidebar .game-item')
@@ -123,7 +74,7 @@ test.describe('editing', () => {
     await row(page, 'B').click();
     await expect.poll(() => sidebar(page)).toBe('A | *B');
     await play(page, 'c2', 'c4');
-    await run(page, 'g.setMoveComment([0], "odd")');
+    await run(page, 'g.tree.setMoveComment([0], "odd")');
     await row(page, 'A').click();
     expect(await store(page, 'currentPathKey')).toBe('2'); // where it was left
     expect(await saved(page)).toEqual(
