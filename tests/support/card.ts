@@ -74,6 +74,23 @@ export async function play(page: Page, from: string, to: string) {
 export const showBack = (page: Page) =>
   page.evaluate(() => (window as any).updateChessMode('Viewer'));
 
+/** Shows the front of another card, in the steps Anki's page takes (showCard in anki/runningApp.ts) */
+export const nextCard = (page: Page, pgn: string) =>
+  page.evaluate((pgn) => {
+    const w = window as any;
+    w.updateChapterIdx(0);
+    w.updateRawPgn(pgn);
+    w.updateChessMode('Puzzle');
+    w.updateCardKey((w.testCardKey = (w.testCardKey ?? 100) + 1));
+  }, pgn);
+
+/** Where the pieces stand on the board, and where the game says they should */
+export const pieces = (page: Page) =>
+  page.evaluate(() => {
+    const { cg, fen } = (window as any).gameStore;
+    return { board: cg.getFen() as string, game: fen.split(' ')[0] as string };
+  });
+
 export const turnEngineOn = (page: Page) => page.locator('button[title^="Turn Engine On"]').click();
 
 /** The colour really at the bottom of the screen, from where the pieces are */

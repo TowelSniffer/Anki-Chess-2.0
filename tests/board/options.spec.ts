@@ -35,7 +35,7 @@ for (const on of [true, false]) {
   test(`acceptVariations ${on}`, async ({ page }) => {
     await openCard(page, { boardMode: 'Puzzle', pgn: puzzle, config: { acceptVariations: on } });
     await play(page, 'e2', 'e3');
-    await expect.poll(() => store(page, 'errorCount')).toBe(on ? 0 : 1);
+    await expect.poll(() => store(page, 'mistakesOnMove')).toBe(on ? 0 : 1);
     if (on) await expect.poll(() => path(page)).toBe('0,v,0,1');
     else await expect.poll(() => path(page)).toBe('');
   });
@@ -122,8 +122,8 @@ for (const handicap of [0, 2])
     for (let mistake = 1; mistake <= handicap + 1; mistake++) {
       expect(await store(page, 'puzzleScore')).toBeNull();
       await play(page, 'e1', ['d1', 'f1', 'd2'][mistake - 1]);
-      await expect.poll(() => store(page, 'errorCount')).toBe(mistake);
-      if (mistake <= handicap) await expect.poll(() => page.evaluate(() => !(window as any).gameStore.lockBoard)).toBe(true);
+      await expect.poll(() => store(page, 'mistakesOnMove')).toBe(mistake);
+      if (mistake <= handicap) await expect.poll(() => page.evaluate(() => !(window as any).gameStore.playback.isPlaying)).toBe(true);
     }
     await expect.poll(() => store(page, 'puzzleScore')).toBe('fail');
     await expect.poll(async () => (await path(page)).length).toBeGreaterThan(0); // the answer is shown

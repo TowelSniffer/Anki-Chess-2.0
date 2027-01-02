@@ -20,15 +20,14 @@ import { NULL_MOVE } from '$features/pgn/pgnParsing';
  */
 function handleSelect(key: Key, store: GameStore) {
   store.cgDrag = store.cg?.state.draggable.current;
-  if (store.errorCount > store.getUserConfig.handicap || store.lockBoard)
-    return;
+  if (store.playback.isPlaying) return;
   // type assertion as clicked square cannot be 'a0'
   const orig = store.cgSelected; // Logged synchronously in ChessgroundBoard.svelte
   const dest = key as Square; // This will be a delayed asynchronous result (Chessground)
 
   // prevent out of turn moves in Puzzle mode
   const isNotPuzzleTurn =
-    /^Puzzle|AI$/.test(store.boardMode) && store.turn !== store.playerColor[0];
+    /^(Puzzle|AI)$/.test(store.boardMode) && store.turn !== store.playerColor[0];
   if (isNotPuzzleTurn) return;
 
   // A. Check for Promotion via Click-to-Move (Piece already selected -> Click destination)
@@ -92,6 +91,13 @@ function handleAfter(orig: Key, dest: Key, store: GameStore) {
   const to = dest as Square;
   const cgDrag = store.cgDrag;
   store.cgDrag = undefined;
+
+  // Moves are playing on the puzzle: put the piece back
+  if (store.playback.isPlaying) {
+    store.customAnimation({ preFen: store.fen, animate: false });
+    store.cg?.set(store.boardConfig); // Chessground has passed the turn already
+    return;
+  }
 
   const promoteCheck = isPromotion(from, to, store.fen);
   if (promoteCheck) {

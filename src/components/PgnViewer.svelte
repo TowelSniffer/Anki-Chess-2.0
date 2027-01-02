@@ -2,6 +2,7 @@
   import type { GameStore } from '$stores/gameStore.svelte';
   import type { PgnPath, CustomPgnMove } from '$Types/ChessStructs';
 
+  import { isPuzzleMode } from '$features/chessJs/boardModes';
   import { getContext } from 'svelte';
 
   import IconArrowUp from '~icons/material-symbols/keyboard-arrow-up';
@@ -171,14 +172,14 @@
 
   const gameComment = $derived.by(() => {
     const comment = gameStore.rootGame?.gameComment?.comment;
-    if (isPuzzleMode && !gameStore.getUserConfig.showPuzzleComments) return undefined;
+    if (isPuzzle && !gameStore.getUserConfig.showPuzzleComments) return undefined;
     return comment;
   });
 
   const currentPgnPathKey = $derived(gameStore.currentPathKey);
 
   // --- Filter logic for Puzzle mode ---
-  const isPuzzleMode = $derived(/^(Puzzle|Study)$/.test(gameStore.boardMode));
+  const isPuzzle = $derived(isPuzzleMode(gameStore.boardMode));
   const isViewerMode = $derived(gameStore.boardMode === 'Viewer');
 
   const playedMoves = $derived.by(() => {
@@ -193,7 +194,7 @@
 
   const renderMoves = $derived.by(() => {
     if (!moves) return [];
-    if (!isPuzzleMode) return moves;
+    if (!isPuzzle) return moves;
 
     const showComments = gameStore.getUserConfig.showPuzzleComments;
     const filtered = [];
@@ -312,7 +313,8 @@
 
     if (path?.join(',') === currentPgnPathKey) return;
 
-    if (isPuzzleMode) {
+    if (isPuzzle) {
+      gameStore.interruptPlayback();
       gameStore.timerStore.stop();
       const pathMove = gameStore.getMoveByPath(path);
       const isPuzzleTurn = pathMove?.turn === gameStore.playerColor[0];

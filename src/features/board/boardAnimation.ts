@@ -25,8 +25,9 @@ export function updateBoard(store: GameStore): void {
   const undoMoveCheck = prevMove?.before === fen; // Is logged moved before fen equal to new fen
 
   const forwardMoveCheck =
-    prevMove?.after === move?.before || // Is logged moved after fen equal to new moves before
-    (!prevMove && move?.before === store.startFen); // Else is it first move?
+    !!move &&
+    (prevMove?.after === move.before || // Is logged moved after fen equal to new moves before
+      (!prevMove && move.before === store.startFen)); // Else is it first move?
 
   if (undoMoveCheck) {
     playSound('move');

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPuzzleMode } from '$features/chessJs/boardModes';
   import Dropdown from '$components/uiUtility/Dropdown.svelte';
   // Import the specific icons as components
   import IconDevBoard from '~icons/material-symbols/developer-board-sharp';
@@ -89,7 +90,7 @@
   }
 </script>
 
-{#if /^(Puzzle|Study)$/.test(gameStore.boardMode)}
+{#if isPuzzleMode(gameStore.boardMode)}
   <button class="iconBtn" disabled={!canGoBack} onclick={() => gameStore.reset()}>
     <span class="md-small">
       <IconReplay />

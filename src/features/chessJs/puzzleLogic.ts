@@ -4,6 +4,7 @@ import type { CustomPgnMove, PgnPath } from '$Types/ChessStructs';
 import type { GameStore } from '$stores/gameStore.svelte';
 import { playSound } from '$features/audio/audio';
 import { navigateNextMove } from '$features/pgn/pgnNavigate';
+import { isPuzzleMode } from './boardModes';
 import { getLegalMove, type MoveInput } from './chessFunctions';
 import { showViewer } from '$anki/actions';
 import { setTrackedTimeout } from '$utils/toolkit/whiteElephantDraw';
@@ -33,8 +34,7 @@ function findMatchingPath(store: GameStore, playedMove: Move): PgnPath | null {
 
   // B) Check Variation Lines
   const isVariations = nextMainMove.variations?.length;
-  const isPuzzle = /^(Puzzle|Study)$/.test(store.boardMode);
-  const rejectVariations = isPuzzle && !store.getUserConfig.acceptVariations;
+  const rejectVariations = isPuzzleMode(store.boardMode) && !store.getUserConfig.acceptVariations;
   if (rejectVariations || !isVariations) return null;
 
   // Loop through Variations
@@ -104,166 +104,123 @@ export async function handleUserMove(
   san?: string,
   promotionRole?: string,
 ) {
-  // lockBoard resolves this when the board is released (AI reply played / non-puzzle move done)
-  void new Promise<void>((resolve) => {
-    store.timerStore.pause();
-    store.lockBoard = () => {
-      store.timerStore.resume();
-      store.lockBoard = null;
-      resolve();
-    };
-  });
-
-  if (store.boardMode !== 'Puzzle') {
-    store.lockBoard?.();
-  }
-
   // Clear any existing wrong move highlight on new attempt
   store.wrongMove = null;
-  let moveObject: string | MoveInput;
-  moveObject = promotionRole
+
+  const moveObject: MoveInput = promotionRole
     ? { from: orig, to: dest, promotion: promotionRole }
     : { from: orig, to: dest };
   const move = getLegalMove(san ?? moveObject, store.fen);
-
   if (!move) return;
 
   if (store.boardMode === 'AI') {
     store.addMove(move);
-
-    if (store.isGameOver) return;
-
-    await playEngineMove(store);
-  } else {
-    // logic: Existing Path vs New Move
+    if (!store.isGameOver) await playEngineMove(store);
+  } else if (store.boardMode === 'Viewer') {
     const existingPath = findMatchingPath(store, move);
-    const existingPathMove = existingPath && store.getMoveByPath(existingPath);
-    const isPastWrongMoveAttempt = existingPathMove?.nag?.includes('$1001');
-
-    if (existingPath && !isPastWrongMoveAttempt) {
-      // A) Move exists in PGN (Main line or Variation)
-      store.pgnPath = existingPath;
-
-      // Mark as correct
-      if (store.boardMode === 'Puzzle') {
-        const correctMoveObj = store.currentMove;
-        if (correctMoveObj) {
-          if (!correctMoveObj.nag) correctMoveObj.nag = [];
-          if (!correctMoveObj.nag.includes('$1000')) correctMoveObj.nag.push('$1000');
-          if (correctMoveObj.nag?.some((n) => blunderNags.includes(n) || n === '$6')) {
-            correctMoveObj.nag.push('$1001');
-            store.errorCount = store.getUserConfig.handicap + 1;
-          }
-          store.saveMovesToStorage();
-        }
-        const shouldPlayNext = !checkPuzzleComplete(store);
-        if (shouldPlayNext) {
-          store.timerStore.extend(store.getUserConfig.increment, store.aiDelayTime);
-          playAiMove(store, store.aiDelayTime || 300);
-        }
-      }
-    } else {
-      // B) Move does not exist in PGN
-      if (store.boardMode === 'Viewer') {
-        if (!isPastWrongMoveAttempt) {
-          store.addMove(move);
-        } else if (existingPath) {
-          store.pgnPath = existingPath;
-        }
-      } else {
-        if (!isPastWrongMoveAttempt) {
-          store.addMove(move);
-          store.saveMovesToStorage();
-        }
-        // Wrong move in Puzzle mode
-        handleWrongMove(store, move);
-      }
-    }
+    if (existingPath) store.pgnPath = existingPath;
+    else store.addMove(move);
+  } else {
+    playPuzzleMove(store, move);
   }
 }
 
-export function playAiMove(store: GameStore, delay: number): void {
-  setTrackedTimeout(() => {
-    // Clear any existing wrong move highlight
-    store.wrongMove = null;
-    const nextMovePathCheck = navigateNextMove(store.pgnPath);
+// --- Puzzles ---
+// What follows a move plays out in store.playback, each step scheduling the next:
+//   right move -> the opponent's reply
+//   wrong move -> taken back -> (too many of them) the right move -> the opponent's reply
 
-    const nextMove = store.getMoveByPath(nextMovePathCheck);
+function playPuzzleMove(store: GameStore, move: Move): void {
+  store.timerStore.pause();
 
-    // Only play if it's the opponent's turn
-    if (nextMove && nextMove.turn === store.opponentColor[0]) {
-      let candidates: PgnPath[] = [];
+  const path = findMatchingPath(store, move);
+  // Wrong moves are kept in the PGN for the back side, marked with $1001
+  const triedBefore = !!path && !!store.getMoveByPath(path)?.nag?.includes('$1001');
 
-      // Check mainline
-      candidates.push(nextMovePathCheck);
+  if (path && !triedBefore) {
+    playRightMove(store, path);
+  } else {
+    if (!triedBefore) store.addMove(move);
+    playWrongMove(store, move);
+  }
 
-      // Check variations
-      if (store.getUserConfig.acceptVariations && nextMove.variations) {
-        nextMove.variations.forEach((variation: CustomPgnMove[]) => {
-          candidates.push(variation[0].pgnPath);
-        });
-      }
-
-      // Pick random continuation
-      const randomIndex = Math.floor(Math.random() * candidates.length);
-      store.pgnPath = candidates[randomIndex];
-      store.timerStore.resume();
-    }
-
-    if (store.lockBoard) store.lockBoard();
-    checkPuzzleComplete(store);
-  }, delay);
+  // Otherwise it waits for the playback to end
+  if (!store.playback.isPlaying) store.timerStore.resume();
 }
 
-function _delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function playRightMove(store: GameStore, path: PgnPath): void {
+  store.pgnPath = path;
+  if (store.boardMode === 'Puzzle') markPlayed(store);
+
+  if (finishIfSolved(store) || store.boardMode === 'Study') return;
+
+  store.timerStore.extend(store.getUserConfig.increment, store.aiDelayTime);
+  store.playback.next(store.aiDelayTime, () => playOpponentMove(store));
 }
 
-function playUserCorrectMove(store: GameStore, delay: number): void {
-  // disable interaction until player move is made
-  // Clear any existing wrong move highlight
-  store.wrongMove = null;
-
-  setTrackedTimeout(() => {
-    const nextMainPath = navigateNextMove(store.pgnPath);
-    store.pgnPath = nextMainPath; // Default to mainline
-
-    if (store.boardMode === 'Puzzle') {
-      playAiMove(store, delay); // then play the AI's response
-    } else {
-      if (store.lockBoard) store.lockBoard();
-    }
-    checkPuzzleComplete(store);
-  }, delay);
+/** Marks the move as found by the user. One the PGN calls a mistake fails the puzzle. */
+function markPlayed(store: GameStore): void {
+  const move = store.currentMove;
+  if (!move) return;
+  move.nag ??= [];
+  if (!move.nag.includes('$1000')) move.nag.push('$1000');
+  if (move.nag.some((n) => blunderNags.includes(n) || n === '$6')) {
+    move.nag.push('$1001');
+    store.mistakes++;
+    store.failPuzzle();
+  }
+  store.saveMovesToStorage();
 }
 
-async function handleWrongMove(store: GameStore, move: Move): Promise<void> {
-  // Track the wrong move
-  store.errorCount++;
-  store.hasMadeMistake = true;
+function playWrongMove(store: GameStore, move: Move): void {
+  store.mistakes++;
+  store.mistakesOnMove++;
+  store.scorePuzzle();
+  const isFailed = store.mistakesOnMove > store.getUserConfig.handicap;
 
-  // Animate wrong move
   playSound('error');
   store.wrongMove = { from: move.from, to: move.to };
   store.customAnimation({ preFen: move.after, animate: true });
-  await _delay(store.aiDelayTime);
-  store.customAnimation({ preFen: move.before, animate: true });
 
-  const isFailed = store.errorCount > store.getUserConfig.handicap;
-
-  if (isFailed) {
-    playUserCorrectMove(store, store.aiDelayTime); // show the correct user move
-  } else {
-    if (store.lockBoard) store.lockBoard();
-  }
+  store.playback.next(store.aiDelayTime, () => {
+    store.customAnimation({ preFen: move.before, animate: true });
+    if (isFailed) {
+      store.wrongMove = null;
+      store.playback.next(store.aiDelayTime, () => playAnswer(store));
+    }
+  });
 }
 
-function checkPuzzleComplete(store: GameStore): boolean {
-  const puzzleComplete = store.isPuzzleComplete;
-  if (puzzleComplete) {
-    store.cg?.selectSquare(null, true);
-    store.timerStore.stop();
-    showViewer();
+/** Plays the move the user didn't find */
+function playAnswer(store: GameStore): void {
+  store.pgnPath = navigateNextMove(store.pgnPath); // Default to mainline
+  if (finishIfSolved(store) || store.boardMode === 'Study') return;
+  store.playback.next(store.aiDelayTime, () => playOpponentMove(store));
+}
+
+/** Plays the opponent's move from the PGN, picking one at random where there are several */
+export function playOpponentMove(store: GameStore): void {
+  // Clear any existing wrong move highlight
+  store.wrongMove = null;
+
+  const nextPath = navigateNextMove(store.pgnPath);
+  const nextMove = store.getMoveByPath(nextPath);
+  // Only play if it's the opponent's turn
+  if (nextMove?.turn !== store.opponentColor[0]) return;
+
+  const candidates: PgnPath[] = [nextPath];
+  if (store.getUserConfig.acceptVariations) {
+    nextMove.variations?.forEach((line: CustomPgnMove[]) => candidates.push(line[0].pgnPath));
   }
-  return puzzleComplete;
+  store.pgnPath = candidates[Math.floor(Math.random() * candidates.length)];
+  finishIfSolved(store);
+}
+
+function finishIfSolved(store: GameStore): boolean {
+  if (!store.isPuzzleComplete) return false;
+  store.cg?.selectSquare(null, true);
+  store.timerStore.stop();
+  store.scorePuzzle();
+  showViewer();
+  return true;
 }

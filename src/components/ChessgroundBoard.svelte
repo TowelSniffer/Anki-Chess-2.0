@@ -242,7 +242,7 @@
 
   // A) : Handle Mistakes (Flash Red)
   $effect(() => {
-    if (gameStore.errorCount) {
+    if (gameStore.mistakes) {
       // ie > 0
       triggerFlash('fail');
     }

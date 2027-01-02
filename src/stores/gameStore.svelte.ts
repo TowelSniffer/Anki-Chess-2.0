@@ -28,7 +28,11 @@ import { GameStorage } from './GameStorage';
 import { getCgConfig } from '$features/board/cgInstance';
 import { buildPgn, buildMovePgn, buildPositionPgn } from '$features/pgn/buildPgn';
 import { augmentPgnTree, addMoveToPgn, NULL_UCI } from '$features/pgn/augmentPgn';
-import { playAiMove, startAiGame } from '$features/chessJs/puzzleLogic';
+import { isPuzzleMode } from '$features/chessJs/boardModes';
+import { Playback } from '$features/chessJs/playback';
+import { playOpponentMove, startAiGame } from '$features/chessJs/puzzleLogic';
+import { scorePuzzle } from '$features/chessJs/puzzleScore';
+import { showViewer } from '$anki/actions';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { updateBoard } from '$features/board/boardAnimation';
 import { enginePositionProblem, illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
@@ -63,7 +67,8 @@ export class GameStore {
 
   // --- Board State ---
   cg?: Api;
-  lockBoard: (() => void) | null = null;
+  /** Moves playing themselves on a puzzle. The user can't move meanwhile, and the clock waits. */
+  playback = new Playback(() => this.timerStore.resume());
 
   // --- State variables ---
 
@@ -91,11 +96,12 @@ export class GameStore {
   // Core tracker for board and PGN updates
   pgnPath: PgnPath;
   puzzleScore: PuzzleScored;
-  errorCount = $state(0);
+  /** Wrong moves in this attempt at the puzzle, and how many of them on the current move */
+  mistakes = $state(0);
+  mistakesOnMove = $state(0);
   // Call PromotePopup
   pendingPromotion = $state<{ from: Square; to: Square } | null>(null);
   parseError = $state<string | null>(null);
-  hasMadeMistake: boolean = false;
   wrongMove = $state<{ from: Square; to: Square } | null>(null);
   activeContextMenu = $state<{ path: PgnPath; x: number; y: number } | null>(null);
 
@@ -149,9 +155,13 @@ export class GameStore {
 
     // A timed puzzle's clock, once stopped for good, is kept for the player bar and the back side
     this.timerStore.onFinish = (remainingMs) => {
-      if (!/^(Puzzle|Study)$/.test(this.boardMode)) return;
+      if (!isPuzzleMode(this.boardMode)) return;
       this.finishedClock = remainingMs;
       this.#storage.set('chess_clock', String(Math.round(remainingMs)));
+    };
+    this.timerStore.onTimeOut = () => {
+      this.scorePuzzle();
+      if (this.getUserConfig.timerAdvance) showViewer();
     };
 
     this.#setBoardMode(getBoardMode());
@@ -198,7 +208,7 @@ export class GameStore {
         const reloadCheck =
           pgnChanged ||
           freshChapter ||
-          (/^Puzzle|Study$/.test(newMode) && this.getUserConfig.mirror) ||
+          (isPuzzleMode(newMode) && this.getUserConfig.mirror) ||
           newMode === 'AI';
 
         if (pgnChanged) this.pgnPath = [];
@@ -214,6 +224,11 @@ export class GameStore {
           const targetItem = this.playlistCache[this.activeGameIndex];
           if (targetItem) this.#loadNewGame(targetItem.pgn);
           this.#runPostLoadScripts();
+        } else {
+          // The same game goes on, on the back side. The front may have been left half way
+          // through a wrong move.
+          this.customAnimation({ preFen: this.fen, animate: false });
+          this.#trackedPathKey = this.currentPathKey;
         }
       } else if (chapterIdxChanged) {
         console.log('chapterIdxChanged');
@@ -254,14 +269,7 @@ export class GameStore {
         }
       }
 
-      if (/^(Puzzle|Study)$/.test(this.boardMode)) {
-        const scoreCheck = this.getPuzzleScore;
-        if (scoreCheck && scoreCheck !== this.puzzleScore) {
-          this.puzzleScore = scoreCheck;
-          this.#storage.set('chess_puzzle_score', scoreCheck);
-        }
-        this.errorCount = 0;
-      }
+      this.mistakesOnMove = 0;
     });
 
     // Set cg config
@@ -344,45 +352,10 @@ export class GameStore {
   }
 
   get isPuzzleComplete() {
-    if (!/^(Puzzle|Study)$/.test(this.boardMode) || !this.currentPathKey) return false;
+    if (!isPuzzleMode(this.boardMode) || !this.currentPathKey) return false;
     if (!this.hasNext) return true;
 
     return false;
-  }
-
-  get getPuzzleScore() {
-    /*
-     * We track mistakes and blunders in puzzle and Study mode and Scores Puzzle.
-     * Mistakes: wrong moves played; Timer is 0
-     * Fail: if strictScoring, any mistake; Blunder move played in puzzle
-     * mode; errorCount > handicap
-     * puzzleScores: if strictScoring [ pass, fail ]
-     * else  [ perfect, pass, fail ]
-     */
-    if (this.puzzleScore) return this.puzzleScore;
-
-    const isPuzzle = /^(Puzzle|Study)$/.test(this.boardMode);
-    // We only score once per puzzle
-    if (!isPuzzle) return null;
-
-    // Any mistake is a fail if strictScoring
-    const mistakeCheck = this.hasMadeMistake || this.timerStore.isOutOfTime;
-    const isStrictMistake = this.getUserConfig.strictScoring && mistakeCheck;
-
-    const isHandicapFail = this.errorCount > this.getUserConfig.handicap;
-
-    if (isStrictMistake || isHandicapFail) {
-      // if Fail
-      return 'fail';
-    } else if (this.isPuzzleComplete) {
-      // Grade on puzzle completion
-      const isPerfectScore =
-        (this.getUserConfig.timer || this.getUserConfig.handicap) &&
-        !mistakeCheck &&
-        !this.getUserConfig.strictScoring;
-      return isPerfectScore ? 'perfect' : 'pass';
-    }
-    return null;
   }
 
   // caches the string key (prevents repeated .join() calls)
@@ -498,7 +471,7 @@ export class GameStore {
   get systemShapes() {
     if (!this.cg || this.boardEditor) return [];
 
-    const puzzleMode = /^(Puzzle|Study)$/.test(this.boardMode);
+    const puzzleMode = isPuzzleMode(this.boardMode);
     if (this.boardMode === 'AI' || (puzzleMode && this.getUserConfig.disableAltLineArrows))
       return [];
     const prevMovePath = navigatePrevMove(this.pgnPath);
@@ -1033,7 +1006,7 @@ export class GameStore {
       const shouldFlip = boardMode !== 'Study' && this.getUserConfig.flipPgn;
       this.#storage.set('chess_flipPgnBool', `${shouldFlip}`);
     }
-    if (/^(Puzzle|Study)$/.test(boardMode)) {
+    if (isPuzzleMode(boardMode)) {
       if (this.getUserConfig.randomOrientation)
         this.#storage.set('chess_randOrientBool', `${!Math.round(Math.random())}`);
     }
@@ -1140,7 +1113,7 @@ export class GameStore {
     this.customAnimation({ preFen: this.fen, animate: false });
 
     // Autorun scripts when new game instance has finished loading
-    if (/^(Puzzle|Study)$/.test(this.boardMode)) {
+    if (isPuzzleMode(this.boardMode)) {
       this.timerStore.start();
       this.timerStore.pause();
     }
@@ -1150,16 +1123,11 @@ export class GameStore {
     if (isStartOfFlippedPuzzle) {
       // Only play if we are at the very start of the puzzle
       if (!this.currentPathKey) {
-        setTrackedTimeout(() => {
-          playAiMove(this, 200);
-        }, 200);
-        setTrackedTimeout(() => {
-          this.timerStore.resume();
-        }, this.aiDelayTime);
+        this.playback.next(400, () => playOpponentMove(this));
       }
-    } else if (/^(Puzzle|Study)$/.test(this.boardMode)) {
+    } else if (isPuzzleMode(this.boardMode)) {
       setTrackedTimeout(() => {
-        this.timerStore.resume();
+        if (!this.playback.isPlaying) this.timerStore.resume();
       }, 200);
     } else if (this.boardMode === 'AI') {
       startAiGame(this);
@@ -1229,16 +1197,17 @@ export class GameStore {
   #resetGameState() {
     this.cg?.cancelPremove(); // it was meant for the game being left
     this.cg?.setAutoShapes([]); // so were the arrows: turning the board round draws it at once
-    this.errorCount = 0;
+    this.mistakes = 0;
+    this.mistakesOnMove = 0;
     this.cgSelected = undefined;
     this.cgDrag = undefined;
     this.pendingPromotion = null;
     this.wrongMove = null;
-    this.hasMadeMistake = false;
     this.#viewOnly = false;
     this.engineStore.stop();
     this.engineStore.enabled = false;
     destroyTimeouts();
+    this.playback.stop();
   }
 
   // --- Storage Helpers ---
@@ -1364,18 +1333,52 @@ export class GameStore {
   }
 
   viewSolution() {
-    // Force a fail state so puzzle scoring registers it
-    this.puzzleScore = 'fail';
+    this.interruptPlayback();
+    this.pendingPromotion = null;
+    this.failPuzzle();
     this.timerStore.stop();
     this.#viewOnly = true;
 
     const playNext = () => {
-      if (this.isPuzzleComplete || !this.hasNext) return;
+      if (!this.hasNext) return;
       this.next();
-      setTrackedTimeout(playNext, this.aiDelayTime || 500);
+      this.playback.next(this.aiDelayTime, playNext);
     };
 
     playNext();
+  }
+
+  /** Stops moves that are playing themselves, with the board back on the open position */
+  interruptPlayback() {
+    if (!this.playback.isPlaying) return;
+    this.playback.stop();
+    this.wrongMove = null;
+    this.customAnimation({ preFen: this.fen, animate: false });
+  }
+
+  // --- Scoring ---
+
+  /** Call when something happens that can settle the score: a mistake, time out, the last move */
+  scorePuzzle() {
+    if (!isPuzzleMode(this.boardMode)) return;
+    const attempt = {
+      solved: this.isPuzzleComplete,
+      mistakes: this.mistakes,
+      mistakesOnMove: this.mistakesOnMove,
+      outOfTime: this.timerStore.isOutOfTime,
+    };
+    this.#keepScore(scorePuzzle(attempt, this.getUserConfig));
+  }
+
+  failPuzzle() {
+    this.#keepScore('fail');
+  }
+
+  /** A puzzle is scored once: trying it again doesn't change the score */
+  #keepScore(score: PuzzleScored) {
+    if (!score || this.puzzleScore) return;
+    this.puzzleScore = score;
+    this.#storage.set('chess_puzzle_score', score); // for the back side
   }
 
   getMoveByPath(path: PgnPath): CustomPgnMove | null {
@@ -1459,7 +1462,7 @@ export class GameStore {
     const newPath = addMoveToPgn(move, this.pgnPath, this.#moveMap, this.rootGame?.moves, chess);
     // update local state
 
-    if (/^(Puzzle|Study)$/.test(this.boardMode)) {
+    if (isPuzzleMode(this.boardMode)) {
       const wrongMoveObj = this.getMoveByPath(newPath);
       if (wrongMoveObj) {
         if (!wrongMoveObj.nag) wrongMoveObj.nag = [];

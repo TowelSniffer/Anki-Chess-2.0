@@ -1,3 +1,4 @@
+import { isPuzzleMode } from '$features/chessJs/boardModes';
 import { winChance } from '$features/pgn/evalText';
 import type { Square } from 'chess.js';
 import type {
@@ -189,7 +190,7 @@ export function getSystemShapes(
   boardMode: BoardModes,
 ): CustomShape[] {
   const shapes: CustomShape[] = [];
-  const puzzleMode = /^(Puzzle|Study)$/.test(boardMode);
+  const puzzleMode = isPuzzleMode(boardMode);
 
   const nextPath = boardMode === 'Viewer' ? navigateNextMove(currentPath) : currentPath;
 

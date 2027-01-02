@@ -123,7 +123,7 @@ for (const strictScoring of booleanStates) {
     const store = (key: string) => page.evaluate((key) => (window as any).gameStore[key], key);
 
     await play('a2', 'a3'); // wrong
-    await expect.poll(() => store('hasMadeMistake')).toBe(true);
+    await expect.poll(() => store('mistakes')).toBe(1);
     await expect(async () => {
       await play('e2', 'e4'); // solves it, once the wrong move has been taken back
       expect(await store('isPuzzleComplete')).toBe(true);
