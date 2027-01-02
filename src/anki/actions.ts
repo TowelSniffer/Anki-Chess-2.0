@@ -47,6 +47,6 @@ export function openExplorer(opening?: string) {
  */
 export function editCardInEditor(gameStore: GameStore) {
   if (!isAnkiDesktop()) return;
-  const pgnData = gameStore.isMirrored ? '' : (gameStore.exportFullPgn() ?? '');
-  editReviewedNote(pgnData, gameStore.activeGameIndex);
+  const pgnData = gameStore.isMirrored ? '' : gameStore.chapters.toPgn();
+  editReviewedNote(pgnData, gameStore.chapters.activeIndex);
 }

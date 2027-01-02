@@ -78,8 +78,8 @@
       when: () => canUseAddon() && isAnkiDesktop(),
       run: () => editCardInEditor(gameStore),
     },
-    previousChapter: { when: isViewer, run: () => gameStore.switchToPreviousChapter() },
-    deleteChapter: { when: isEditing, run: () => gameStore.deletePlaylistItem(gameStore.activeGameIndex) },
+    previousChapter: { when: isViewer, run: () => gameStore.chapters.openPrevious() },
+    deleteChapter: { when: isEditing, run: () => gameStore.chapters.remove(gameStore.chapters.activeIndex) },
 
     openConfig: { when: () => !isEditor, run: () => onToggleSettings() },
     openHelp: { when: () => !isEditor, run: () => onToggleHelp() },

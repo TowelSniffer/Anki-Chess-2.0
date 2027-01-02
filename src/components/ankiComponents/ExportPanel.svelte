@@ -6,77 +6,66 @@
   import IconAdd from '~icons/material-symbols/add';
   import IconSave from '~icons/material-symbols/save-sharp';
   import CustomInputs from '$components/uiUtility/CustomInputs.svelte';
-  import { getContext } from 'svelte';
+  import { getContext, untrack } from 'svelte';
 
   const gameStore = getContext<GameStore>('GAME_STORE');
 
-  let { isCloze = $bindable(false) } = $props();
+  const { chapters } = gameStore;
 
   // Set when the editor was opened on an existing note: the panel then saves back to that
   // note (its deck and note type are fixed) instead of adding a new one.
   const editNote = editedNote();
 
-  const { decks, noteTypes, lastDeck, lastNoteType } = saveTargets();
+  const { decks, noteTypes, lastDeckIndex, lastNoteTypeIndex } = saveTargets();
 
   // Map to the format CustomInputs expects
   let deckOptions = decks.map((d, i) => ({ label: d, value: i }));
   let noteOptions = noteTypes.map((m, i) => ({ label: m.name, value: i }));
 
-  let initialDeckIdx = Math.max(0, decks.indexOf(lastDeck));
-  let initialNoteIdx = Math.max(0, noteTypes.findIndex((m) => m.name === lastNoteType));
-
-  let selectedDeckIdx = $state(initialDeckIdx);
-  let selectedNoteIdx = $state(initialNoteIdx);
+  let selectedDeckIdx = $state(lastDeckIndex);
+  let selectedNoteIdx = $state(lastNoteTypeIndex);
 
   // Sync to Python config whenever dropdowns change
   $effect(() => {
-    if (editNote) {
-      isCloze = editNote.isCloze;
-      return;
-    }
+    if (editNote) return;
     const selectedModel = noteTypes[selectedNoteIdx];
     if (decks[selectedDeckIdx] && selectedModel) {
       saveExportTargets(decks[selectedDeckIdx], selectedModel.name);
 
-      // Update our external binding so EditorSidebar knows what UI to render
-      isCloze = !!selectedModel.isCloze;
+      untrack(() => (chapters.isCloze = !!selectedModel.isCloze));
     }
-  });
-
-  $effect(() => {
-    gameStore.isClozeNote = isCloze;
   });
 
   // What the editor resets to once a card is created: one empty flashcard chapter
   const BLANK_CARD_PGN = '[StudyName "Flashcards"]\n\n*';
 
   let flashcardCount = $derived(
-    gameStore.playlistCache.filter((x) => x.section === 'Flashcards').length,
+    chapters.items.filter((x) => x.section === 'Flashcards').length,
   );
 
   // Every flashcard chapter needs moves, or to be an engine card; context chapters may be empty
-  let blankCardCount = $derived(gameStore.blankCardIndexes.length);
+  let blankCardCount = $derived(chapters.blankCardCount);
 
   type NoteFields = NonNullable<ReturnType<typeof buildNoteFields>>;
 
   function handleCreateCard() {
     // 1. Force a save of the current active board to ensure the cache is fresh
-    gameStore.saveCurrentToCache();
+    chapters.save();
 
     if (flashcardCount === 0) {
       return alert('You must assign at least one chapter to the Flashcards section.');
     }
     // A position still open in the board editor is only checked now, on saving
-    if (gameStore.playlistCache.some((x) => x.section === FLASHCARD_SECTION && hasIllegalStart(x.pgn))) {
+    if (chapters.items.some((x) => x.section === FLASHCARD_SECTION && hasIllegalStart(x.pgn))) {
       return alert("An illegal position can't be a flashcard. Fix the position or move it to Context.");
     }
-    if (gameStore.blankCardIndexes.length > 0) {
+    if (chapters.blankCardCount > 0) {
       return alert('A flashcard chapter has no moves. Add moves, make it an engine card, or move it to Context.');
     }
 
     // 2. All chapters go into the one note, with the tag and cloze field that point each
     //    card at its chapter
-    const fields = buildNoteFields(gameStore.playlistCache, isCloze);
+    const fields = buildNoteFields(chapters.items, chapters.isCloze);
     if (!fields) return alert('No moves to export.');
 
     if (!isAnkiDesktop()) return;
@@ -93,7 +82,7 @@
         clozeField: fields.clozeField,
       },
       // Until the note exists the chapters stay loaded, so no work is lost
-      () => gameStore.loadFromRawString(BLANK_CARD_PGN),
+      () => chapters.load(BLANK_CARD_PGN),
     );
   }
 
@@ -102,8 +91,8 @@
 
     // Cloze numbers the note had on opening that no flashcard holds any more: their cards
     // (and review history) go when the note is saved
-    const removedOrds = isCloze
-      ? gameStore.loadedCardOrds.filter((ord) => !fields.cardOrds.includes(ord))
+    const removedOrds = chapters.isCloze
+      ? chapters.loadedCardOrds.filter((ord) => !fields.cardOrds.includes(ord))
       : [];
     if (!force && removedOrds.length > 0) {
       const names = removedOrds.map((ord) => `Cloze ${ord}`).join(', ');

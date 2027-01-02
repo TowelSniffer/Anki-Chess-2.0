@@ -66,38 +66,32 @@ function tidyParsed(diag: { eval?: unknown } | undefined, moves: CustomPgnMove[]
   }
 }
 
+/**
+ * A PGN without moves that starts from a position. Illegal positions are allowed, for reading;
+ * one that can't be made sense of becomes the normal starting position.
+ */
+export function fenToPgn(fen: string): string {
+  let start = fen.trim();
+  try {
+    openPosition(start);
+  } catch (e) {
+    console.warn(e instanceof Error ? e.message : 'Invalid FEN');
+    start = DEFAULT_POSITION;
+  }
+
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `[Date "${now.getFullYear()}.${month}.${day}"]\n[FEN "${start}"]\n[SetUp "1"]\n\n*`;
+}
+
 export function parsePGN(rawPgn: string): ParsedObject {
   /*
    * Here we validate PGN or FEN strings and
    */
-  let pgnCheck = rawPgn;
+  let pgnCheck = isFen(rawPgn) ? fenToPgn(rawPgn) : normalizeCastling(rawPgn);
   let errorMsg;
   let parsed;
-
-  if (isFen(rawPgn)) {
-    // Check if FEN iput for AI mode
-    // Validate and wrap in minimal pgn structure (illegal positions are allowed for reading)
-    let ok = true;
-    try {
-      openPosition(pgnCheck);
-    } catch (e) {
-      ok = false;
-      errorMsg = e instanceof Error ? e.message : 'Invalid FEN';
-      console.warn(errorMsg);
-    }
-
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    const formattedDate = `${year}.${month}.${day}`;
-
-    const fen = ok ? pgnCheck : DEFAULT_POSITION;
-    const setup = pgnCheck ? `\n[SetUp "1"]` : '';
-    pgnCheck = `[Date "${formattedDate}"]\n[FEN "${fen}"]${setup}\n\n*`;
-  } else {
-    pgnCheck = normalizeCastling(pgnCheck);
-  }
 
   // Attempt parsing and log error
   try {

@@ -1,6 +1,7 @@
-import { getPgnTagValue, isFen, NULL_MOVE, parsePGN } from '$features/pgn/pgnParsing';
+import { getPgnTagValue, isFen, NULL_MOVE, parsePGN, setPgnTag } from '$features/pgn/pgnParsing';
 import { isLegalPosition, openPosition } from '$features/chessJs/positions';
 import type { Move } from 'chess.js';
+import type { Color as CgColor } from '@lichess-org/chessground/types';
 import type { PgnPath } from '$Types/ChessStructs';
 
 export interface PlaylistItem {
@@ -12,6 +13,7 @@ export interface PlaylistItem {
   curPath: PgnPath;            // Track Last Position
   lastMove: string[];          // Thumbnail last move
   existingCardCount?: number;  // Cached from Anki IPC query
+  orientation?: CgColor;       // Side last shown at the bottom; set once it has been open
   cardOrd?: number;            // Anki cloze number of this flashcard (cloze notes), see assignCardOrds
 }
 
@@ -66,6 +68,44 @@ export function playlistTitles(
     chapters++;
     return item.title || (isStudy ? `Chapter ${chapters}` : `Game ${idx + 1}`);
   });
+}
+
+/** Puts a chapter in a section. The StudyName tag is what keeps it there once it is saved. */
+export const placeChapter = (item: PlaylistItem, section: string): PlaylistItem => ({
+  ...item,
+  section,
+  pgn: setPgnTag(item.pgn, 'StudyName', section),
+});
+
+/** What the chapters that aren't flashcards are called together */
+export const studyNameOf = (items: Pick<PlaylistItem, 'section'>[]): string =>
+  items.find((x) => x.section && x.section !== FLASHCARD_SECTION)?.section || 'Chapters';
+
+/**
+ * Applies what the note type asks of a note's chapters:
+ *  - a position that can't occur in a game is never a flashcard, however it got there
+ *  - a Basic note has exactly one flashcard: the first, or else the first chapter that can be
+ *  - the cards of a Cloze note are numbered (see assignCardOrds)
+ */
+export function arrangeChapters(
+  items: PlaylistItem[],
+  note: { isCloze: boolean; isNewNote: boolean; highWater: number },
+): { items: PlaylistItem[]; highWater: number } {
+  const isCard = (item: PlaylistItem) => item.section === FLASHCARD_SECTION;
+  const study = studyNameOf(items);
+  let next = items.map((x) => (isCard(x) && hasIllegalStart(x.pgn) ? placeChapter(x, study) : x));
+
+  if (!note.isCloze) {
+    let card = next.findIndex(isCard);
+    if (card === -1) card = next.findIndex((item) => !hasIllegalStart(item.pgn));
+    next = next.map((item, i) => {
+      if (isCard(item) === (i === card)) return item;
+      return placeChapter(item, i === card ? FLASHCARD_SECTION : study);
+    });
+  }
+
+  const numbering = !note.isCloze ? 'none' : note.isNewNote ? 'positional' : 'stable';
+  return assignCardOrds(next, numbering, note.highWater);
 }
 
 /**

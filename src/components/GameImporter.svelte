@@ -8,7 +8,7 @@
   import { loadPgn } from '$anki/runningApp';
   import type { GameStore } from '$stores/gameStore.svelte';
   import { getPgnTagValue, setPgnTag } from '$features/pgn/pgnParsing';
-  import { finalPosition, parseMultiPgn, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
+  import { finalPosition, parseMultiPgn } from '$features/pgn/pgnMulti';
   import lichessEcoDictionary from '$assets/lichess_ECO_Dictionary.json';
 
   /**
@@ -344,21 +344,13 @@
 
   // ---------------------------------------------------------------- loading into the editor
 
-  /** The section context chapters belong to in the editor (its study name) */
-  function contextSection(): string {
-    return (
-      gameStore.playlistCache.find((x) => x.section && x.section !== FLASHCARD_SECTION)?.section ||
-      'Chapters'
-    );
-  }
-
   /**
    * Replaces the editor's chapters with a PGN, or adds it to them: as context chapters, or in
    * the given section
    */
   function loadIntoEditor(pgn: string, section?: string) {
     if (addToChapters) {
-      const failed = gameStore.addChaptersFromText(pgn, section ?? contextSection());
+      const failed = gameStore.chapters.addFromText(pgn, section ?? gameStore.chapters.studyName);
       if (failed) {
         error = failed;
         return;

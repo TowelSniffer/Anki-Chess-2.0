@@ -86,16 +86,15 @@
   let error = $state('');
 
   // --- Where "Create cards" puts the notes ---
-  const targets = saveTargets();
-  const { decks, noteTypes: models } = targets;
+  const { decks, noteTypes: models, lastDeckIndex, lastNoteTypeIndex } = saveTargets();
   const modelConfigs: { modelName: string; cards: { config?: { flipPgn?: boolean } }[] }[] =
     allCardConfigs() ?? [];
 
   // svelte-ignore state_referenced_locally
-  let deck = $state<string>(decks.includes(saved.deck) ? saved.deck : (targets.lastDeck || decks[0] || ''));
+  let deck = $state<string>(decks.includes(saved.deck) ? saved.deck : (decks[lastDeckIndex] ?? ''));
   // svelte-ignore state_referenced_locally
   let noteType = $state<string>(
-    models.some((m) => m.name === saved.noteType) ? saved.noteType : (targets.lastNoteType || models[0]?.name || ''),
+    models.some((m) => m.name === saved.noteType) ? saved.noteType : (models[lastNoteTypeIndex]?.name ?? ''),
   );
   const model = $derived(models.find((m) => m.name === noteType));
 
@@ -222,10 +221,10 @@
     error = '';
     try {
       // On a Cloze note every puzzle is a card; otherwise they arrive as chapters of a study
-      const section = gameStore.isClozeNote ? FLASHCARD_SECTION : 'Puzzles';
+      const section = gameStore.chapters.isCloze ? FLASHCARD_SECTION : 'Puzzles';
       const pgns = await selectedPgns({ StudyName: section });
       if (pgns.length === 0) throw new Error('None of the selected puzzles could be read.');
-      onLoad(pgns.map((p) => p.pgn).join('\n\n'), gameStore.isClozeNote ? FLASHCARD_SECTION : undefined);
+      onLoad(pgns.map((p) => p.pgn).join('\n\n'), gameStore.chapters.isCloze ? FLASHCARD_SECTION : undefined);
     } catch (err: any) {
       error = err.message || 'An error occurred';
     } finally {

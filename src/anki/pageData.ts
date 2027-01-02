@@ -52,13 +52,19 @@ export const editedNote = () => window.__EDITOR_NOTE__;
 /** Where the editor can save a card, and where it last did */
 export function saveTargets() {
   const chessNoteTypes = window.__ANKI_NOTE_TYPES__ ?? [];
+  const decks = window.__ANKI_DECKS__ ?? [];
+  const noteTypes = (window.__ANKI_MODELS_INFO__ ?? []).filter(
+    (m) => chessNoteTypes.includes(m.name) || m.hasPgn,
+  );
   return {
-    decks: window.__ANKI_DECKS__ ?? [],
-    noteTypes: (window.__ANKI_MODELS_INFO__ ?? []).filter(
-      (m) => chessNoteTypes.includes(m.name) || m.hasPgn,
+    decks,
+    noteTypes,
+    // The first when it was never used, or is gone
+    lastDeckIndex: Math.max(0, decks.indexOf(window.__LAST_DECK__ ?? '')),
+    lastNoteTypeIndex: Math.max(
+      0,
+      noteTypes.findIndex((m) => m.name === window.__LAST_NOTE__),
     ),
-    lastDeck: window.__LAST_DECK__ ?? '',
-    lastNoteType: window.__LAST_NOTE__ ?? '',
   };
 }
 

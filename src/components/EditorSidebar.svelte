@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { getContext, untrack } from 'svelte';
+  import { getContext } from 'svelte';
   import type { GameStore } from '$stores/gameStore.svelte';
   import GameThumbnail from './GameThumbnail.svelte';
-  import { editedNote, isClozeCard, isEditorPage } from '$anki/pageData';
+  import { isClozeCard, isEditorPage } from '$anki/pageData';
   import ExportPanel from '$components/ankiComponents/ExportPanel.svelte';
   import IconEdit from '~icons/material-symbols/edit';
   import IconDelete from '~icons/material-symbols/delete';
@@ -12,8 +12,7 @@
   import IconBolt from '~icons/material-symbols/bolt';
   import { focusEditable } from '$utils/toolkit/focusEditable';
   import IconClose from '~icons/material-symbols/close-sharp';
-  import { playlistTitles, assignCardOrds, hasIllegalStart } from '$features/pgn/pgnMulti';
-  import { setPgnTag } from '$features/pgn/pgnParsing';
+  import { playlistTitles, hasIllegalStart } from '$features/pgn/pgnMulti';
 
   let {
     variant = 'inline',
@@ -28,33 +27,27 @@
 
   const isPopup = $derived(variant === 'popup');
 
-  const gameStore = getContext<GameStore>('GAME_STORE');
+  const { chapters } = getContext<GameStore>('GAME_STORE');
 
   // Detect if we are in the PGN Editor environment 
   const isEditor = isEditorPage();
 
-  // Export Panel Bindings
-  // Set when the editor was opened on an existing note (see ExportPanel)
-  const editNote = editedNote();
-  let isCloze = $state(!!editNote?.isCloze);
+  const isCloze = $derived(chapters.isCloze);
 
   // Inline editing state (mirrors PgnViewer's comment editing)
   let editingChapterId = $state<string | null>(null);
   let editingStudy = $state(false);
 
-  // Smart derivation: Find the first chapter that isn't a flashcard to establish the baseline study name
-  let studyName = $derived(
-    gameStore.playlistCache.find((x) => x.section && x.section !== 'Flashcards')?.section || 'Chapters'
-  );
+  const studyName = $derived(chapters.studyName);
 
   let flashcards = $derived(
-    gameStore.playlistCache
+    chapters.items
       .map((item, idx) => ({ item, idx }))
       .filter((x) => x.item.section === 'Flashcards')
   );
 
   let contextGames = $derived(
-    gameStore.playlistCache
+    chapters.items
       .map((item, idx) => ({ item, idx }))
       .filter((x) => x.item.section !== 'Flashcards')
   );
@@ -63,128 +56,11 @@
   // (N is the card's Anki cloze number; in review the active cloze ordinal marks a cloze
   // card), "Chapter N" for context
   let titles = $derived(
-    playlistTitles(gameStore.playlistCache, {
+    playlistTitles(chapters.items, {
       numberCards: isCloze || (isPopup && isClozeCard()),
       study: true,
     })
   );
-
-  // An illegal position can't be a flashcard, however it got there (import, paste, a new
-  // chapter from a position): it goes to the context chapters
-  $effect(() => {
-    if (isPopup) return;
-    const cache = gameStore.playlistCache;
-    const isBadCard = (x: (typeof cache)[number]) =>
-      x.section === 'Flashcards' && hasIllegalStart(x.pgn);
-    if (!cache.some(isBadCard)) return;
-    untrack(() => {
-      const updated = cache.map((item) =>
-        isBadCard(item)
-          ? { ...item, section: studyName, pgn: setPgnTag(item.pgn, 'StudyName', studyName) }
-          : item,
-      );
-      gameStore.playlistCache = updated;
-      const active = updated[gameStore.activeGameIndex];
-      if (active && gameStore.rootGame?.tags) gameStore.rootGame.tags.StudyName = active.section;
-    });
-  });
-
-  // Keep each flashcard's Anki cloze number up to date (card creation only). An existing note
-  // keeps its numbers so review history stays with the right chapter; a new note is numbered
-  // in sidebar order.
-  $effect(() => {
-    if (isPopup) return;
-    const mode = !isCloze ? 'none' : editNote ? 'stable' : 'positional';
-    const result = assignCardOrds(
-      gameStore.playlistCache,
-      mode,
-      untrack(() => gameStore.cardOrdHighWater),
-    );
-    untrack(() => {
-      if (mode === 'stable') gameStore.cardOrdHighWater = result.highWater;
-      if (result.items !== gameStore.playlistCache) gameStore.playlistCache = result.items;
-    });
-  });
-
-  // Auto-enforce exactly 1 Flashcard when a Basic (Non-Cloze) note is active
-  // (card creation only: the review popup must never rewrite the card's chapters)
-  $effect(() => {
-    if (isPopup) return;
-    if (!isCloze && gameStore.playlistCache.length > 0) {
-      const cache = gameStore.playlistCache;
-      const flashcardCount = cache.filter((x) => x.section === 'Flashcards').length;
-
-      if (flashcardCount !== 1) {
-        let foundOne = false;
-        let changed = false;
-        const updated = cache.map((item) => {
-          if (item.section === 'Flashcards') {
-            if (!foundOne) {
-              foundOne = true;
-              return item;
-            } else {
-              changed = true; // Demote extras
-              return {
-                ...item,
-                section: studyName,
-                pgn: setPgnTag(item.pgn, 'StudyName', studyName),
-              };
-            }
-          }
-          return item;
-        });
-
-        // If zero flashcards existed, promote the first chapter that can be one
-        const first = foundOne ? -1 : updated.findIndex((x) => !hasIllegalStart(x.pgn));
-        if (first !== -1) {
-          changed = true;
-          updated[first] = {
-            ...updated[first],
-            section: 'Flashcards',
-            pgn: setPgnTag(updated[first].pgn, 'StudyName', 'Flashcards'),
-          };
-        }
-
-        if (changed) {
-          untrack(() => {
-            gameStore.playlistCache = updated;
-            if (gameStore.rootGame?.tags) {
-              gameStore.rootGame.tags.StudyName = updated[gameStore.activeGameIndex].section;
-            }
-          });
-        }
-      }
-    }
-  });
-
-  function renameStudy(newName: string) {
-    // Only context chapters belong to the study; flashcards keep their 'Flashcards' section
-    const updated = gameStore.playlistCache.map((item) => {
-      if (item.section === 'Flashcards') return item;
-      return {
-        ...item,
-        section: newName,
-        pgn: setPgnTag(item.pgn, 'StudyName', newName),
-      };
-    });
-    gameStore.playlistCache = updated;
-
-    const active = updated[gameStore.activeGameIndex];
-    if (active && active.section !== 'Flashcards' && gameStore.rootGame?.tags) {
-      gameStore.rootGame.tags.StudyName = newName;
-    }
-  }
-
-  function renameChapter(idx: number, newName: string) {
-    const updated = [...gameStore.playlistCache];
-    const newPgn = setPgnTag(updated[idx].pgn, 'ChapterName', newName);
-    updated[idx] = { ...updated[idx], title: newName, pgn: newPgn };
-    gameStore.playlistCache = updated;
-
-    if (idx === gameStore.activeGameIndex && gameStore.rootGame?.tags) {
-      gameStore.rootGame.tags.ChapterName = newName;
-    }
-  }
 
   function handleStudySave(event: FocusEvent | KeyboardEvent) {
     if (!editingStudy) return; // Guard against Enter + blur double-fire
@@ -194,7 +70,7 @@
     const newName = target.textContent?.trim() || '';
     editingStudy = false;
     // Empty input cancels instead of blanking the name
-    if (newName && newName !== studyName) renameStudy(newName);
+    if (newName && newName !== studyName) chapters.renameStudy(newName);
   }
 
   function handleChapterSave(idx: number, id: string, oldName: string, event: FocusEvent | KeyboardEvent) {
@@ -204,7 +80,7 @@
 
     const newName = target.textContent?.trim() || '';
     editingChapterId = null;
-    if (newName && newName !== oldName) renameChapter(idx, newName);
+    if (newName && newName !== oldName) chapters.rename(idx, newName);
   }
 
   /** Shared key handling for inline editable fields */
@@ -233,14 +109,14 @@
   }
 
   function selectChapter(idx: number) {
-    gameStore.setActiveGame(idx);
+    chapters.open(idx);
     onSelect?.(idx);
   }
 
   function deleteChapter(idx: number, e: MouseEvent) {
     e.stopPropagation();
     if (confirm('Are you sure you want to delete this chapter?')) {
-      gameStore.deletePlaylistItem(idx);
+      chapters.remove(idx);
     }
   }
 
@@ -250,57 +126,8 @@
   function addChapterTo(section: string) {
     const text = prompt('Paste a PGN or FEN for the new chapter:', START_FEN);
     if (text === null) return; // cancelled
-    const error = gameStore.addChaptersFromText(text, section);
+    const error = chapters.addFromText(text, section);
     if (error) alert(error);
-  }
-
-  function toggleFlashcard(idx: number, e: MouseEvent) {
-    e.stopPropagation();
-    let updated = [...gameStore.playlistCache];
-    const item = updated[idx];
-
-    // Prevent turning off the ONLY flashcard in Basic mode
-    if (!isCloze && item.section === 'Flashcards') {
-      return;
-    }
-
-    // Toggle logic
-    const newSection = item.section === 'Flashcards' ? studyName : 'Flashcards';
-
-    // If we are moving TO flashcards on a BASIC note, we must swap out the existing flashcard (max 1)
-    if (!isCloze && newSection === 'Flashcards') {
-      updated = updated.map(existingItem => {
-        if (existingItem.section === 'Flashcards') {
-           return {
-             ...existingItem,
-             section: studyName,
-             pgn: setPgnTag(existingItem.pgn, 'StudyName', studyName)
-           };
-        }
-        return existingItem;
-      });
-    }
-
-    const newPgn = setPgnTag(item.pgn, 'StudyName', newSection);
-    updated[idx] = { ...updated[idx], section: newSection, pgn: newPgn };
-
-    gameStore.playlistCache = updated;
-
-    // Keep the active tree in sync if we modified the currently viewed game
-    if (idx === gameStore.activeGameIndex && gameStore.rootGame?.tags) {
-      gameStore.rootGame.tags.StudyName = newSection;
-    }
-
-    // A chapter joining the flashcards goes after the existing ones, so it becomes the last
-    // card rather than landing wherever it sat among the chapters (and renumbering the others)
-    if (newSection === 'Flashcards') {
-      const lastFlashcardIdx = updated.findLastIndex(
-        (x, i) => i !== idx && x.section === 'Flashcards',
-      );
-      if (lastFlashcardIdx !== -1) {
-        gameStore.reorderPlaylist(idx, idx < lastFlashcardIdx ? lastFlashcardIdx : lastFlashcardIdx + 1);
-      }
-    }
   }
 </script>
 
@@ -314,7 +141,7 @@
     class="game-item"
     role="button"
     tabindex="0"
-    class:active={idx === gameStore.activeGameIndex}
+    class:active={idx === chapters.activeIndex}
     onclick={() => selectChapter(idx)}
     onmousedown={(e: MouseEvent) => {
       // Middle click deletes the chapter (editor only), with the same confirmation as the
@@ -381,7 +208,7 @@
           <button
             class="action-btn"
             title={isIllegal ? "An illegal position can't be a flashcard" : item.section === 'Flashcards' ? 'Move to Context' : (isCloze ? 'Move to Flashcards' : 'Set as Flashcard')}
-            onclick={(e) => toggleFlashcard(idx, e)}
+            onclick={(e) => { e.stopPropagation(); chapters.toggleCard(idx); }}
             disabled={isOnlyCard || isIllegal}
             style={isOnlyCard || isIllegal ? 'opacity: 0.3; cursor: default;' : ''}
           >
@@ -391,7 +218,7 @@
             <button
               class="action-btn"
               title="Move Up"
-              onclick={(e) => { e.stopPropagation(); gameStore.reorderPlaylist(idx, groupArray[i - 1].idx); }}
+              onclick={(e) => { e.stopPropagation(); chapters.move(idx, groupArray[i - 1].idx); }}
             >
               <IconArrowUp />
             </button>
@@ -400,7 +227,7 @@
             <button
               class="action-btn"
               title="Move Down"
-              onclick={(e) => { e.stopPropagation(); gameStore.reorderPlaylist(idx, groupArray[i + 1].idx); }}
+              onclick={(e) => { e.stopPropagation(); chapters.move(idx, groupArray[i + 1].idx); }}
             >
               <IconArrowDown />
             </button>
@@ -418,8 +245,8 @@
       {#if item.section === 'Flashcards'}
         <!-- A renamed card no longer shows its cloze number in the title, so it goes underneath -->
         {@const showClozeNumber = !!item.title && !!item.cardOrd}
-        {@const isBlank = !isPopup && gameStore.isChapterBlank(idx)}
-        {@const isEngine = gameStore.isChapterEngineCard(idx)}
+        {@const isBlank = !isPopup && chapters.isBlank(idx)}
+        {@const isEngine = chapters.isEngineCard(idx)}
         {#if showClozeNumber || isBlank || isEngine}
           <div class="sub-row">
             {#if showClozeNumber}
@@ -457,7 +284,7 @@
   {#if isEditor}
     <div class="sidebar-header">
       <h3>Export Card</h3>
-      <ExportPanel bind:isCloze />
+      <ExportPanel />
     </div>
   {/if}
   <div class="playlist-header">
@@ -471,7 +298,7 @@
             contenteditable={editingStudy ? 'plaintext-only' : false}
             use:focusEditable={editingStudy}
             ondblclick={() => {
-              if (!isPopup && gameStore.playlistCache.length > 0) editingStudy = true;
+              if (!isPopup && chapters.items.length > 0) editingStudy = true;
             }}
             onblur={handleStudySave}
             onkeydown={(e) =>
@@ -481,13 +308,13 @@
             tabindex={editingStudy ? 0 : -1}
           >{studyName}</span>
         {/key}
-        <span class="study-count">({gameStore.playlistCache.length})</span>
+        <span class="study-count">({chapters.items.length})</span>
       </h3>
       {#if isPopup}
         <button class="action-btn" title="Close" onclick={() => onClose?.()}>
           <IconClose />
         </button>
-      {:else if gameStore.playlistCache.length > 0}
+      {:else if chapters.items.length > 0}
         <button class="action-btn" title="Rename Study" onclick={() => (editingStudy = true)}>
           <IconEdit />
         </button>

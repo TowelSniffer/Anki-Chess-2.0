@@ -78,11 +78,11 @@ test('deleting moves and opening chapters puts the position there at once', asyn
   await open(page, { pgn: `[Event "a"]\n\n1. e4 e5 2. Nf3 *\n\n[Event "b"]\n\n1. d4 d5 *` });
   await trace(page, 'g.last()');
   expect(await trace(page, 'g.deleteMove([2])')).toEqual([]);
-  expect(await trace(page, 'g.setActiveGame(1)')).toEqual([]);
-  expect(await trace(page, 'g.setActiveGame(0)')).toEqual([]);
+  expect(await trace(page, 'g.chapters.open(1)')).toEqual([]);
+  expect(await trace(page, 'g.chapters.open(0)')).toEqual([]);
   expect(await store(page, 'currentPathKey')).toBe('1');
   expect(await trace(page, 'g.prev()')).toEqual(['e5-e7', '♪move']);
-  expect(await trace(page, 'g.addChapterFromMove(g.getMoveByPath([0]), true)')).toEqual([]);
+  expect(await trace(page, 'g.chapters.addFromMove(g.getMoveByPath([0]), true)')).toEqual([]);
   expect(await store(page, 'currentPathKey')).toBe('0');
 });
 

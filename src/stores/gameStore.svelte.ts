@@ -1,4 +1,4 @@
-import { editedNote, isEditorPage } from '$anki/pageData';
+import { isEditorPage } from '$anki/pageData';
 import type { Card } from '$anki/card';
 import type { Color as CgColor, Key } from '@lichess-org/chessground/types';
 import type { Api } from '@lichess-org/chessground/api';
@@ -16,7 +16,7 @@ import type {
 import type { EngineStore, EnginePosition } from './engineStore.svelte';
 import type { TimerStore } from '$stores/timerStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
-import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, isEngineChapter, opensEngineCard, ENGINE_CARD_TAG, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
+import { opensEngineCard, ENGINE_CARD_TAG, type PlaylistItem } from '$features/pgn/pgnMulti';
 
 import { DEFAULT_POSITION } from 'chess.js';
 import { Chessground } from '@lichess-org/chessground';
@@ -26,7 +26,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { mirrorPGN, assignMirrorState } from '$features/pgn/mirror';
 import { GameStorage } from './GameStorage';
 import { getCgConfig } from '$features/board/cgInstance';
-import { buildPgn, buildMovePgn, buildPositionPgn } from '$features/pgn/buildPgn';
+import { buildPgn, buildMovePgn } from '$features/pgn/buildPgn';
 import { augmentPgnTree, addMoveToPgn, NULL_UCI } from '$features/pgn/augmentPgn';
 import { isPuzzleMode } from '$features/chessJs/boardModes';
 import { Playback } from '$features/chessJs/playback';
@@ -36,6 +36,7 @@ import { showViewer } from '$anki/actions';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { BoardPieces } from '$features/board/boardPieces';
 import { enginePositionProblem, illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
+import { Chapters } from './chapters.svelte';
 import { BatchAnalysis } from '$features/engine/batchAnalysis.svelte';
 import { saveEvals } from '$features/engine/moveEvals';
 import { openingAt } from '$features/chessJs/openings';
@@ -44,7 +45,7 @@ import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
 import { blunderNags } from '$features/pgn/nags';
 import { getSystemShapes, parseCal, parseCsl, type PgnShapes } from '$features/board/arrows';
 import { moveAudio, playSound } from '$features/audio/audio';
-import { parsePGN, getPgnTagValue, isFen, setPgnTag } from '$features/pgn/pgnParsing';
+import { parsePGN, getPgnTagValue } from '$features/pgn/pgnParsing';
 import { setTrackedTimeout, destroyTimeouts } from '$utils/toolkit/whiteElephantDraw';
 
 /** Where a card's game comes from, and how it asks to be played */
@@ -61,6 +62,8 @@ export class GameStore {
 
   /** Analyse PGN, and building a tree */
   batch = new BatchAnalysis(this);
+
+  chapters = new Chapters(this);
 
   // --- Trackers ---
   /** Set on pointer down in ChessgroundBoard.svelte, before Chessground handles the click */
@@ -88,26 +91,18 @@ export class GameStore {
     return boardMode === 'Puzzle' && this.getUserConfig.playBothSides ? 'Study' : boardMode;
   });
 
-  playlistCache = $state.raw<PlaylistItem[]>([]);
   /**
    * Time left (ms) when the timed puzzle on this card ended: kept on the front once the clock
    * stops, and carried to the back side. null when the puzzle isn't timed or hasn't ended.
    */
   finishedClock = $state<number | null>(null);
-  /** Cloze numbers the note had when it was loaded: any missing at save are cards to delete */
-  loadedCardOrds: number[] = [];
-  /** Highest cloze number this note has used; new cards are numbered above it (see assignCardOrds) */
-  cardOrdHighWater = 0;
-  #firstLoadDone = false;
-  /** True when the editor is creating/editing a Cloze note (set by the export panel) */
-  isClozeNote = false;
   /** Set while the open chapter's starting position is being edited on the board */
   boardEditor = $state.raw<BoardEditor | null>(null);
-  /** A bare FEN is an engine card, except one typed into the editor to start a new game */
-  #fenIsEngineCard = false;
-  /** The chapter that was open before the current one, for switchToPreviousChapter */
-  #previousChapterId: string | null = null;
-  activeGameIndex = $state(0);
+  /**
+   * The open chapter's PGN has a mistake in it, so the board can't show it. Its text is left alone:
+   * saving what is on the board would lose it.
+   */
+  isUnreadable = $state(false);
   rootGame = $state<CustomPgnGame | undefined>(undefined);
   // Core tracker for board and PGN updates
   pgnPath: PgnPath;
@@ -125,9 +120,8 @@ export class GameStore {
   #orientationOverride = $state(false);
   // PGN editor only: the side the open chapter is shown from. A chapter first opens facing
   // the side to move at the position it opens on; after that it keeps whatever it was last
-  // showing (manual flips included), remembered per chapter.
+  // showing (manual flips included), which is kept with the chapter.
   #editorOrientation = $state<CgColor>('white');
-  #chapterOrientations = new Map<string, CgColor>();
   #viewOnly = $state(false);
   #trackedPathKey: string | undefined;
   #moveMap = new SvelteMap<string, CustomPgnMove>();
@@ -220,19 +214,6 @@ export class GameStore {
       cg.redrawAll();
     });
 
-    // Keep the active playlist item's title/section in sync with live tag edits
-    // (e.g. editing ChapterName or StudyName in the tag editor updates the sidebar)
-    $effect(() => {
-      const tags = this.rootGame?.tags;
-      if (!tags) return;
-      const getTag = (key: string) => {
-        const val = tags[key];
-        return typeof val === 'string' && val.trim() ? val.trim() : null;
-      };
-      const meta = derivePlaylistMeta(getTag);
-      untrack(() => this.#syncActiveMeta(meta));
-    });
-
     // Engine and line arrows
     $effect(() => {
       this.cg?.setAutoShapes(this.systemShapes);
@@ -257,10 +238,6 @@ export class GameStore {
 
   get boardMode(): BoardModes {
     return this.#boardMode;
-  }
-
-  get activePlaylistItem(): PlaylistItem | undefined {
-    return this.playlistCache[this.activeGameIndex];
   }
 
   get getUserConfig(): UserConfigOpts {
@@ -324,7 +301,7 @@ export class GameStore {
 
   get viewOnly() {
     if (this.boardEditor) return false;
-    if (this.isEngineCard && this.isPgnEditor) return true;
+    if (this.isPgnEditor && (this.isEngineCard || this.isUnreadable)) return true;
     if (this.batch.job === 'tree') return true;
     return this.isPuzzleComplete || this.isCheckmate || this.isStalemate || this.#viewOnly;
   }
@@ -341,7 +318,8 @@ export class GameStore {
 
   /** Whether the open chapter can be made an engine card or have its position edited */
   get canSetUpChapter(): boolean {
-    return this.isPgnEditor && this.boardMode === 'Viewer' && this.rootGame?.moves.length === 0;
+    if (!this.isPgnEditor || this.boardMode !== 'Viewer' || this.isUnreadable) return false;
+    return this.rootGame?.moves.length === 0;
   }
 
   get playerColor(): CgColor {
@@ -488,42 +466,6 @@ export class GameStore {
    * METHODS
    */
 
-    /**
-   * Appends a new item to the cache and optionally switches to it.
-   */
-  addPlaylistItem(item: PlaylistItem, switchToIt = true) {
-    // Because playlistCache is $state.raw, we must reassign the array to trigger reactivity in Svelte 5 UI
-    this.playlistCache = [...this.playlistCache, item];
-
-    if (switchToIt) {
-      this.setActiveGame(this.playlistCache.length - 1);
-    }
-  }
-
-  /**
-   * True when a chapter has nothing to play: no moves, and not an engine card. The open chapter is read from the live game tree,
-   * because its cached PGN is only refreshed when it is saved or switched away from.
-   */
-  isChapterBlank(index: number): boolean {
-    const item = this.playlistCache[index];
-    if (!item) return true;
-    if (this.isChapterEngineCard(index)) return false;
-    if (index === this.activeGameIndex && this.rootGame) return this.rootGame.moves.length === 0;
-    return !pgnHasMoves(item.pgn);
-  }
-
-  isChapterEngineCard(index: number): boolean {
-    if (index === this.activeGameIndex && this.rootGame) return this.isEngineCard;
-    return isEngineChapter(this.playlistCache[index]?.pgn ?? '');
-  }
-
-  /** Indexes of flashcard chapters with no moves: these would become blank cards */
-  get blankCardIndexes(): number[] {
-    return this.playlistCache
-      .map((item, idx) => (item.section === FLASHCARD_SECTION && this.isChapterBlank(idx) ? idx : -1))
-      .filter((idx) => idx !== -1);
-  }
-
   setEngineCard(on: boolean) {
     if (!this.canSetUpChapter || !this.rootGame) return;
     if (on && enginePositionProblem(this.startFen)) return;
@@ -550,8 +492,7 @@ export class GameStore {
   }
 
   #setStartFen(fen: string) {
-    const item = this.playlistCache[this.activeGameIndex];
-    if (!this.rootGame || !item) return;
+    if (!this.rootGame) return;
     const tags = (this.rootGame.tags ??= {});
     if (fen === DEFAULT_POSITION) {
       delete tags.FEN;
@@ -562,228 +503,8 @@ export class GameStore {
     }
     if (enginePositionProblem(fen)) delete tags[ENGINE_CARD_TAG];
 
-    // The sidebar goes by the cached copy: its thumbnail, and whether the position is legal
-    const updated = [...this.playlistCache];
-    updated[this.activeGameIndex] = {
-      ...item,
-      pgn: this.exportCurrentPgn() ?? item.pgn,
-      fen,
-      lastMove: [],
-    };
-    this.playlistCache = updated;
-  }
-
-  /**
-   * Adds chapters from pasted text (a FEN, or one or more PGN games) to a sidebar section and
-   * opens the first of them. Flashcards join the end of the existing cards, context chapters
-   * the end of the list. Returns an error message, or null on success.
-   */
-  addChaptersFromText(text: string, section: string): string | null {
-    let pgnText = text.trim();
-    if (!pgnText) return 'Nothing to add.';
-
-    // A bare FEN becomes an empty chapter starting from that position
-    if (!pgnText.includes('[') && /^([pnbrqkPNBRQK1-8]+\/){7}[pnbrqkPNBRQK1-8]+\s+[wb]\b/.test(pgnText)) {
-      try {
-        const fen = this.newChess(pgnText).fen();
-        pgnText = fen === DEFAULT_POSITION ? '*' : `[SetUp "1"]\n[FEN "${fen}"]\n\n*`;
-      } catch {
-        return 'That FEN is not a valid position.';
-      }
-    }
-
-    // The StudyName tag is what places a chapter in its section
-    const newItems = parseMultiPgn(pgnText, section).map((item) => ({
-      ...item,
-      section,
-      pgn: setPgnTag(item.pgn, 'StudyName', section),
-    }));
-    if (newItems.length === 0) return 'No game found in that text.';
-
-    let insertIndex = this.playlistCache.length;
-    if (section === FLASHCARD_SECTION) {
-      const lastCardIdx = this.playlistCache.findLastIndex((x) => x.section === FLASHCARD_SECTION);
-      insertIndex = lastCardIdx + 1;
-    }
-    this.#insertChapters(newItems, insertIndex);
-    return null;
-  }
-
-  /** Splices chapters into the playlist and opens the first of them */
-  /** Adds chapters made from a position: next to the current one, or as a new card */
-  #insertNextChapter(pgnText: string) {
-    let newItems = parseMultiPgn(pgnText, FLASHCARD_SECTION);
-    if (newItems.length === 0) return;
-
-    // By default the new chapter goes right after the current one, in the section its
-    // copied tags give it
-    let insertIndex = this.activeGameIndex + 1;
-
-    // On a Cloze note a chapter made from a position is a new card, whatever section the
-    // chapter it was made from is in. It joins the end of the existing cards, so it doesn't
-    // push in ahead of them.
-    if (this.isClozeNote) {
-      newItems = newItems.map((item) => ({
-        ...item,
-        section: FLASHCARD_SECTION,
-        pgn: setPgnTag(item.pgn, 'StudyName', FLASHCARD_SECTION),
-      }));
-      const lastCardIdx = this.playlistCache.findLastIndex((x) => x.section === FLASHCARD_SECTION);
-      if (lastCardIdx !== -1) insertIndex = lastCardIdx + 1;
-    }
-
-    this.#insertChapters(newItems, insertIndex);
-  }
-
-  #insertChapters(newItems: PlaylistItem[], insertIndex: number) {
-    // Save the open chapter before indexes shift, then keep the index on that same chapter
-    this.saveCurrentToCache();
-    const updatedCache = [...this.playlistCache];
-    updatedCache.splice(insertIndex, 0, ...newItems);
-    this.playlistCache = updatedCache;
-    if (insertIndex <= this.activeGameIndex) this.activeGameIndex += newItems.length;
-
-    this.setActiveGame(insertIndex);
-  }
-
-  /**
-   * Makes a new chapter from a move in the open chapter and opens it on the position after
-   * that move.
-   *  - includeMove ("Explore move"): the chapter starts one move earlier and has the move as
-   *    its first move, e.g. a puzzle whose first move is played for the user (Flip PGN).
-   *  - otherwise ("Explore position"): an empty chapter starting from the position after it.
-   */
-  addChapterFromMove(move: CustomPgnMove, includeMove: boolean) {
-    if (!this.rootGame) return;
-
-    const pgnText = includeMove
-      ? // buildMovePgn marks its PGN for the editor's own loader; a chapter doesn't need that
-        buildMovePgn(this.rootGame, move).replace(/^\[_Flip "true"\]\n/, '')
-      : this.exportPositionPgn(move.after);
-    if (!pgnText) return;
-
-    const chapterCount = this.playlistCache.length;
-    this.#insertNextChapter(pgnText);
-    // The new chapter opens at its start. With the move included, go to that move so the board
-    // shows the position after it. The tracked path is cleared first: when the chapter was made
-    // from the very first move, the old and new paths are both [0], and the move effects would
-    // otherwise see "no change".
-    if (includeMove && this.playlistCache.length > chapterCount && this.rootGame.moves.length) {
-      this.#trackedPathKey = undefined;
-      this.pgnPath = [0];
-      this.snapBoard();
-      this.#orientChapter();
-    }
-  }
-
-  /**
-   * Switches to the chapter that was open before the current one. Repeating it flips between
-   * the two, like Alt+Tab.
-   */
-  switchToPreviousChapter() {
-    const idx = this.playlistCache.findIndex((x) => x.id === this.#previousChapterId);
-    if (idx !== -1) this.setActiveGame(idx);
-  }
-
-  /**
-   * Removes an item from the cache by index.
-   */
-  deletePlaylistItem(index: number) {
-    if (index < 0 || index >= this.playlistCache.length) return;
-    if (this.playlistCache.length === 1) return; // Don't delete the last remaining game
-
-    const isDeletingActive = index === this.activeGameIndex;
-
-    // Remove from raw array
-    const updated = [...this.playlistCache];
-    updated.splice(index, 1);
-    this.playlistCache = updated;
-
-    // Adjust active index if necessary
-    if (isDeletingActive) {
-      // Go back to the chapter that was open before this one (e.g. the game a card was made
-      // from), or failing that the neighbouring chapter
-      const previousIdx = updated.findIndex((x) => x.id === this.#previousChapterId);
-      const nextIndex = previousIdx !== -1 ? previousIdx : Math.min(index, updated.length - 1);
-      this.activeGameIndex = -1; // Force reset so setActiveGame doesn't bail early
-      this.setActiveGame(nextIndex);
-    } else if (index < this.activeGameIndex) {
-      this.activeGameIndex--; // Shift index down since an item before it was removed
-    }
-  }
-
-  /**
-   * Reorders items in the playlist using Drag and Drop
-   */
-  reorderPlaylist(fromIdx: number, toIdx: number) {
-    if (
-      fromIdx === toIdx ||
-      fromIdx < 0 ||
-      toIdx < 0 ||
-      fromIdx >= this.playlistCache.length ||
-      toIdx >= this.playlistCache.length
-    ) {
-      return;
-    }
-
-    const updated = [...this.playlistCache];
-    const [moved] = updated.splice(fromIdx, 1);
-    updated.splice(toIdx, 0, moved);
-
-    this.playlistCache = updated;
-
-    // Adjust the activeGameIndex smoothly so the UI doesn't lose track of the current game
-    if (this.activeGameIndex === fromIdx) {
-      this.activeGameIndex = toIdx;
-    } else {
-      if (fromIdx < this.activeGameIndex && toIdx >= this.activeGameIndex) {
-        this.activeGameIndex--;
-      } else if (fromIdx > this.activeGameIndex && toIdx <= this.activeGameIndex) {
-        this.activeGameIndex++;
-      }
-    }
-  }
-
-  /**
-   * Replaces the active playlist item with updated title/section.
-   * playlistCache is $state.raw, so the array must be reassigned for the sidebar to react.
-   */
-  #syncActiveMeta(meta: { section: string; title: string }) {
-    const idx = this.activeGameIndex;
-    const item = this.playlistCache[idx];
-    if (!item || (item.title === meta.title && item.section === meta.section)) return;
-
-    const updated = [...this.playlistCache];
-    updated[idx] = { ...item, ...meta };
-    this.playlistCache = updated;
-  }
-
-  /**
-   * Serializes active edits and current navigation path back into the raw cache.
-   */
-  saveCurrentToCache() {
-    // A position still being edited is kept, like any other edit
-    if (this.playlistCache[this.activeGameIndex]) this.finishBoardEdit(true);
-    const currentItem = this.playlistCache[this.activeGameIndex];
-    if (!currentItem || !this.rootGame) return;
-
-    // 1. Export any modifications made to the tree back to a PGN string
-    const updatedPgn = this.exportCurrentPgn();
-    if (updatedPgn) {
-      currentItem.pgn = updatedPgn;
-    }
-
-    // 2. Remember the exact move path they were viewing
-    currentItem.curPath = $state.snapshot(this.pgnPath);
-
-    // 3. Optional: Update thumbnail metadata to match their latest position
-    if (this.currentMove) {
-      currentItem.fen = this.fen;
-      const uci = this.currentMove.historyUci?.split(' ').at(-1);
-      if (uci && uci.length >= 4) {
-        currentItem.lastMove = uci === NULL_UCI ? [] : [uci.slice(0, 2), uci.slice(2, 4)];
-      }
-    }
+    // The sidebar goes by the chapter's text: its thumbnail, and whether the position is legal
+    this.chapters.updateActive({ pgn: this.exportCurrentPgn()!, fen, lastMove: [] });
   }
 
   // --- Opening cards ---
@@ -807,7 +528,7 @@ export class GameStore {
     this.pgnPath = [];
     this.puzzleScore = null;
     this.#enterMode();
-    this.#openChapters();
+    this.chapters.load(card.rawPgn, card.chapterIdx);
   }
 
   /** Turns the card to its back, where the game goes on from how the front was left */
@@ -825,7 +546,7 @@ export class GameStore {
     const card = { ...this.card, chapterIdx };
     if (this.boardMode !== 'Viewer') return this.openCard(card);
     this.card = card;
-    this.setActiveGame(chapterIdx);
+    this.chapters.open(chapterIdx);
   }
 
   /** Replaces everything with a PGN */
@@ -836,101 +557,40 @@ export class GameStore {
   setMode(boardMode: BoardModes) {
     if (boardMode === this.boardMode) return;
     if (boardMode === 'Viewer') this.showBack();
-    else this.openCard({ ...this.card, boardMode, chapterIdx: this.activeGameIndex });
+    else this.openCard({ ...this.card, boardMode, chapterIdx: this.chapters.activeIndex });
   }
 
-  #openChapters() {
-    this.loadFromRawString(this.card.rawPgn, this.card.chapterIdx);
-    this.#trackedPathKey = this.currentPathKey; // it is on the board already
+  /** Puts a chapter on the board. For Chapters, which decides which one. */
+  showChapter(chapter: PlaylistItem, path: PgnPath) {
+    // These were about the game that is being left
+    this.pendingPromotion = null;
+    this.wrongMove = null;
+    this.closeContextMenu();
+
+    this.#loadGame(chapter);
+    this.pgnPath = this.#moveMap.has(path.join(',')) ? [...path] : [];
+    this.#trackedPathKey = this.currentPathKey; // it goes on the board at once, without a sound
+    this.#runPostLoadScripts(chapter);
+    this.analysePosition();
   }
 
-  /**
-   * Parses a raw multi-game PGN string, populates the cache, and loads index 0
-   */
-  loadFromRawString(rawMultiPgn: string, targetIdx = 0) {
-    const items = parseMultiPgn(rawMultiPgn);
+  /** The chapter as it is on the board now. Null when that says nothing about its text. */
+  readBoard(): Partial<PlaylistItem> | null {
+    if (!this.rootGame || this.isUnreadable) return null;
+    this.finishBoardEdit(true); // a position still being set up is kept, like any other edit
 
-    // Give each flashcard chapter its Anki cloze number. Only a whole-note load does this:
-    // chapters added later are numbered by the editor sidebar. The cloze field fallback is for
-    // the note being edited, so it only applies to the editor's first load.
-    const clozeField = this.#firstLoadDone ? undefined : editedNote()?.clozeField;
-    this.#fenIsEngineCard = !this.isPgnEditor || (!this.#firstLoadDone && !!editedNote());
-    this.#firstLoadDone = true;
-    const clozeMap = readClozeMap(rawMultiPgn, clozeField);
-    for (const [ord, idx] of clozeMap) {
-      if (items[idx]) items[idx].cardOrd = ord;
-    }
-    this.loadedCardOrds = [...clozeMap.keys()].filter((ord) => items[clozeMap.get(ord)!]);
-    this.cardOrdHighWater = Math.max(0, ...this.loadedCardOrds);
-
-    if (items.length > 0) {
-      this.loadPlaylist(items, targetIdx);
-    } else {
-      // Fallback if parsing completely fails
-      this.#loadNewGame(rawMultiPgn);
-      this.#runPostLoadScripts();
-    }
-  }
-
-  /**
-   * Initializes the store with a new array of playlist items.
-   */
-  loadPlaylist(items: PlaylistItem[], startIndex = 0) {
-    if (!items.length) return;
-
-    this.playlistCache = items;
-    this.#previousChapterId = null;
-    this.#chapterOrientations.clear();
-    this.activeGameIndex = Math.min(Math.max(0, startIndex), items.length - 1);
-
-    const targetItem = this.playlistCache[this.activeGameIndex];
-
-    // Load the initial game without triggering a cache save
-    this.#loadNewGame(targetItem.pgn);
-    if (targetItem.curPath && targetItem.curPath.length > 0) {
-      this.pgnPath = [...targetItem.curPath];
-    }
-    this.#runPostLoadScripts();
-  }
-
-  /**
-   * Switches the active game index, preserving all edits and navigation states.
-   */
-  setActiveGame(index: number) {
-    if (index < 0 || index >= this.playlistCache.length || index === this.activeGameIndex) {
-      return;
-    }
-
-    // 1. Save current state before switching, and remember which chapter is being left
-    this.saveCurrentToCache();
-    const leaving = this.playlistCache[this.activeGameIndex];
-    if (leaving) {
-      this.#previousChapterId = leaving.id;
-      this.#chapterOrientations.set(leaving.id, this.orientation);
-    }
-
-    // 2. Update index and grab target item
-    this.activeGameIndex = index;
-    const targetItem = this.playlistCache[index];
-
-    // 3. Hydrate target PGN into the active Svelte reactive tree
-    this.#loadNewGame(targetItem.pgn);
-
-    // 4. Restore their previous navigation path (if one was saved)
-    if (targetItem.curPath && targetItem.curPath.length > 0) {
-      // Verify path still exists in the newly loaded map before applying
-      const checkKey = targetItem.curPath.join(',');
-      if (this.#moveMap.has(checkKey) || checkKey === '0') {
-        this.pgnPath = [...targetItem.curPath];
-      } else {
-        this.pgnPath = [];
-      }
-    } else {
-      this.pgnPath = [];
-    }
-
-    // 5. Trigger board animations and engine hooks
-    this.#runPostLoadScripts();
+    const { currentMove } = this;
+    const uci = currentMove?.historyUci.split(' ').at(-1) ?? '';
+    return {
+      pgn: this.exportCurrentPgn()!,
+      curPath: $state.snapshot(this.pgnPath),
+      orientation: this.orientation,
+      // For its thumbnail. At the start it keeps the last position that was looked at.
+      ...(currentMove && {
+        fen: this.fen,
+        lastMove: uci === NULL_UCI ? [] : [uci.slice(0, 2), uci.slice(2, 4)],
+      }),
+    };
   }
 
   /** Gets everything except the game itself ready for the mode the card is now in */
@@ -961,14 +621,17 @@ export class GameStore {
     }
   }
 
-  #loadNewGame(rawPGN: string) {
-    // Parse rawPGN with mlieberts parser and augment with custom move information
+  /** Parses a chapter and adds what the template keeps on each move */
+  #loadGame(chapter: PlaylistItem) {
+    const rawPGN = chapter.pgn;
+    // Its text was then written from the board, so it is just as it was shown
+    const wasOpen = !!chapter.orientation;
+    this.isUnreadable = false;
 
     this.boardEditor = null;
     const parsedData = parsePGN(rawPGN);
 
     const parsedPgn = parsedData.parsedPgn;
-    if (this.#fenIsEngineCard && isFen(rawPGN)) (parsedPgn.tags ??= {})[ENGINE_CARD_TAG] = 'true';
     // An engine card has no moves of its own. Opened from review in the editor, it comes with
     // the game just played, which isn't part of the card.
     const engineCard = String(parsedPgn.tags?.[ENGINE_CARD_TAG]) === 'true';
@@ -976,6 +639,7 @@ export class GameStore {
     const parsedFen = parsedPgn?.tags?.FEN ?? DEFAULT_POSITION;
 
     this.parseError = parsedData.error || null;
+    this.isUnreadable = !!this.parseError;
 
     // In the editor a manual flip belongs to the chapter it was made on (see #orientChapter)
     if (this.isPgnEditor) this.#orientationOverride = false;
@@ -988,17 +652,17 @@ export class GameStore {
       if (forced && !parsedFen.split(' ')[2].match(/[KQkq]/)) mirrorState = forced;
       this.#storage.set('chess_mirrorState', `${mirrorState}`);
     }
-    mirrorPGN(parsedPgn, this.#storage.mirrorState);
+    if (!wasOpen) mirrorPGN(parsedPgn, this.#storage.mirrorState);
 
     // --- Restore custom moves from session storage if available ---
-    const storedMovesStr = this.#storage.get('chess_rootMoves');
+    const storedMovesStr = wasOpen ? null : this.#storage.get('chess_rootMoves');
     // Only restore moves saved from this same chapter (legacy untagged arrays are accepted as-is)
     let storedMoves: CustomPgnMove[] | null = null;
     if (storedMovesStr) {
       try {
         const stored = JSON.parse(storedMovesStr);
         if (Array.isArray(stored)) storedMoves = stored;
-        else if (stored?.chapter === this.activeGameIndex) storedMoves = stored.moves;
+        else if (stored?.chapter === this.chapters.activeIndex) storedMoves = stored.moves;
       } catch (e) {
         console.warn('Failed to parse stored moves', e);
       }
@@ -1007,6 +671,7 @@ export class GameStore {
       try {
         parsedPgn.moves = storedMoves;
         this.rootGame = parsedPgn;
+        this.#moveMap.clear();
         this.#rebuildMoveMap(this.rootGame?.moves);
         return; // Bypass standard tree augmentation
       } catch (e) {
@@ -1037,6 +702,8 @@ export class GameStore {
       this.parseError =
         e instanceof Error ? e.message : 'An unknown error occurred applying moves.';
 
+      this.isUnreadable = true;
+
       // Clear the corrupted moves so the app doesn't lock up or crash
       this.rootGame ??= { moves: [] };
       this.rootGame.moves = [];
@@ -1049,14 +716,12 @@ export class GameStore {
    * last showing if it has been open before, otherwise the side to move at the position
    * it opened on.
    */
-  #orientChapter() {
-    const id = this.playlistCache[this.activeGameIndex]?.id;
-    const remembered = id ? this.#chapterOrientations.get(id) : undefined;
-    this.#editorOrientation = remembered ?? (this.turn === 'w' ? 'white' : 'black');
+  #orientChapter(chapter: PlaylistItem) {
+    this.#editorOrientation = chapter.orientation ?? (this.turn === 'w' ? 'white' : 'black');
   }
 
-  #runPostLoadScripts() {
-    this.#orientChapter();
+  #runPostLoadScripts(chapter: PlaylistItem) {
+    this.#orientChapter(chapter);
     // Load position with no animations
     this.snapBoard();
 
@@ -1136,7 +801,7 @@ export class GameStore {
     // Tag with the chapter so these moves are never restored into a different chapter
     this.#storage.set(
       'chess_rootMoves',
-      JSON.stringify({ chapter: this.activeGameIndex, moves: $state.snapshot(this.rootGame!.moves) }),
+      JSON.stringify({ chapter: this.chapters.activeIndex, moves: $state.snapshot(this.rootGame!.moves) }),
     );
   }
 
@@ -1249,7 +914,7 @@ export class GameStore {
       this.#storage.set('chess_clock', '');
       this.timerStore.reset();
       this.#resetGameState();
-      this.#runPostLoadScripts();
+      this.#runPostLoadScripts(this.chapters.active!);
     }
   }
 
@@ -1349,7 +1014,7 @@ export class GameStore {
 
     // Automatically routes multi-PGN strings into the cache and handles post-load scripts.
     // Open on the card's own chapter (StartChapter / ClozeMap), not whichever chapter is first.
-    this.#openChapters();
+    this.chapters.load(this.card.rawPgn, this.card.chapterIdx);
 
     return {
       destroy: () => {
@@ -1408,17 +1073,6 @@ export class GameStore {
     return addMoveToPgn(move, after, this.#moveMap, this.rootGame!.moves, chess);
   }
 
-  /**
-   * The full multi-chapter PGN with all edits applied: the active chapter is serialized
-   * into the cache first, and chapters edited earlier were saved there on switch.
-   * This is what should be written back to the note.
-   */
-  exportFullPgn(): string | null {
-    if (this.playlistCache.length === 0) return this.exportCurrentPgn();
-    this.saveCurrentToCache();
-    return joinPlaylistPgn(this.playlistCache) || null;
-  }
-
   exportCurrentPgn(mirror = 'original'): string | null {
     if (!this.rootGame?.moves) return null;
     // const game = $state.snapshot(this.rootGame);
@@ -1436,12 +1090,6 @@ export class GameStore {
     return buildMovePgn(this.rootGame, move);
   }
 
-  exportPositionPgn(fen: string = this.fen): string | null {
-    if (!this.rootGame) return null;
-
-    return buildPositionPgn(this.rootGame, fen);
-  }
-
   // --- Engine ---
 
   /** The position on the board, as the engine is given it */
@@ -1453,9 +1101,9 @@ export class GameStore {
     };
   }
 
-  /** False on an illegal position, which the engine can't be given */
+  /** False on an illegal position, which the engine can't be given, and without the real game */
   get canAnalyse() {
-    return isEnginePosition(this.startFen) && isEnginePosition(this.fen);
+    return !this.isUnreadable && isEnginePosition(this.startFen) && isEnginePosition(this.fen);
   }
 
   /** Points live analysis at the position on the board, if the engine is on */

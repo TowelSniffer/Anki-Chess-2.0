@@ -95,6 +95,10 @@
   const gameStore = getContext<GameStore>('GAME_STORE');
   // Chapters can only be added in the card creation / editing window; review is a scratch board
   const isEditorWindow = getContext<boolean>('IS_EDITOR_WINDOW') ?? false;
+  /** The text around the moves. Nothing typed would be kept for a chapter that can't be read. */
+  const canEditText = $derived(
+    gameStore.boardMode === 'Viewer' && isEditorWindow && !gameStore.isUnreadable,
+  );
 
   let activeNagEditPath = $state<PgnPath | null>(null);
   let activeNagEditList = $state<string[]>([]);
@@ -306,7 +310,7 @@
       const move = gameStore.getMoveByPath(path);
       if (move) {
         window.getSelection()?.removeAllRanges(); // Shift + click selects text
-        gameStore.addChapterFromMove(move, !e.shiftKey);
+        gameStore.chapters.addFromMove(move, !e.shiftKey);
         return;
       }
     }
@@ -538,7 +542,7 @@
     <div
       class="pgn-tags"
       ondblclick={() => {
-        if (isViewerMode && isEditorWindow) editingTags = true;
+        if (canEditText) editingTags = true;
       }}
     >
       {#if tags.White && tags.Black}
@@ -583,7 +587,7 @@
         contenteditable={editingGameComment ? 'plaintext-only' : false}
         use:focusEditable={editingGameComment}
         ondblclick={() => {
-          if (isViewerMode && isEditorWindow) editingGameComment = true;
+          if (canEditText) editingGameComment = true;
         }}
         onblur={handleGameCommentSave}
         onkeydown={(e) => {
@@ -880,7 +884,7 @@
       <button
         title="New chapter with this move as its first move (Ctrl + Click)"
         onclick={() => {
-          gameStore.addChapterFromMove(ctxMove, true);
+          gameStore.chapters.addFromMove(ctxMove, true);
           closeContext();
         }}
       >
@@ -889,7 +893,7 @@
       <button
         title="New chapter starting from the position after this move (Ctrl + Shift + Click)"
         onclick={() => {
-          gameStore.addChapterFromMove(ctxMove, false);
+          gameStore.chapters.addFromMove(ctxMove, false);
           closeContext();
         }}
       >

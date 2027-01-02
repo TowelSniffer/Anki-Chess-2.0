@@ -108,7 +108,9 @@
             {engineStore.engineError}
           </div>
         {:else if !gameStore.canAnalyse}
-          <div class="illegal-msg">The engine can't analyse an illegal position.</div>
+          <div class="illegal-msg">{gameStore.isUnreadable
+              ? "This chapter can't be read, so there is nothing to analyse."
+              : "The engine can't analyse an illegal position."}</div>
         {:else if !aiMode}
           {#each Array(engineStore.engineMultiPv) as _, i (i)}
             {@const line = analysis?.lines[i]}

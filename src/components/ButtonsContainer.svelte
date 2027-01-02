@@ -76,7 +76,7 @@
   const isViewerMode = $derived(gameStore.boardMode === 'Viewer');
   // Review only: the card creation window has the chapter sidebar inline
   const showChaptersButton = $derived(
-    !isEditorWindow && isViewerMode && gameStore.playlistCache.length > 1,
+    !isEditorWindow && isViewerMode && gameStore.chapters.items.length > 1,
   );
   const canGoBack = $derived(gameStore.hasPrev);
   const canGoForward = $derived(gameStore.hasNext);
@@ -142,7 +142,7 @@
   {#if showChaptersButton}
     <button
       class="iconBtn"
-      title="Chapters ({gameStore.playlistCache.length})"
+      title="Chapters ({gameStore.chapters.items.length})"
       onclick={() => (showChapters = true)}
     >
       <span class="md-small">

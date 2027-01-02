@@ -193,13 +193,13 @@ export function getOptionsData(
         }
       },
     },
-    gameStore.playlistCache.length > 1 && {
+    gameStore.chapters.items.length > 1 && {
       type: 'action',
       icon: IconCopy,
       label: 'Copy Study',
       tooltip: 'Copy all chapters (with your edits) as one PGN',
       action: () => {
-        const studyText = gameStore.exportFullPgn();
+        const studyText = gameStore.chapters.toPgn();
         if (studyText) {
           copyToClipboard(studyText);
         }

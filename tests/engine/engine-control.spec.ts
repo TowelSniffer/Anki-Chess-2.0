@@ -439,7 +439,7 @@ test('lines keep coming in after another chapter was opened', async ({ page }) =
   await turnEngineOn(page);
   await expect.poll(() => shownSearch(page)).toBe('');
   await page.waitForTimeout(60); // its later lines are waiting for their turn on the screen
-  await page.evaluate(() => (window as any).gameStore.setActiveGame(1));
+  await page.evaluate(() => (window as any).gameStore.chapters.open(1));
   if (!(await enabled(page))) await toggle(page);
   await goTo(page, [0]);
   await expect.poll(() => shownSearch(page)).toBe('d2d4');

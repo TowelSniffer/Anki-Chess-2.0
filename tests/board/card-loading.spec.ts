@@ -26,7 +26,7 @@ const tried = (page: Page) =>
     walk((window as any).gameStore.rootGame.moves);
     return marked.sort();
   });
-const chapter = (page: Page) => store(page, 'activeGameIndex');
+const chapter = (page: Page) => page.evaluate(() => (window as any).gameStore.chapters.activeIndex);
 const settled = async (page: Page) => {
   await page.waitForTimeout(500);
   const { board, game } = await pieces(page);
@@ -130,7 +130,7 @@ test('a chapter put right after the card was shown', async ({ page }) => {
   await call(page, 'setChapter', 0);
   await settled(page);
   expect(await chapter(page)).toBe(0);
-  await page.evaluate(() => (window as any).gameStore.setActiveGame(1));
+  await page.evaluate(() => (window as any).gameStore.chapters.open(1));
   await settled(page);
   expect(await path(page)).toBe('0');
 });
