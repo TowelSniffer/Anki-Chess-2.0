@@ -436,7 +436,7 @@
                 {#if showAdvanced}
                   <div
                     class="advanced-settings-list"
-                    style="padding-left: 1rem; border-left: 2px solid var(--border-thin);"
+                    style="padding-left: 1rem; border-left: 2px solid var(--surface-hover);"
                   >
                     {#each Object.entries(config.engines[activeEngineIdx].custom_options) as [optName, optData]}
                       {#if !promotedOptions[optName.toLowerCase()]}
@@ -481,7 +481,7 @@
     align-items: center;
     gap: 0.2rem;
     background: var(--surface-hover);
-    border: 1px solid var(--border-thin);
+    border: var(--border-thin);
     padding: 0.2rem 0.3rem 0.2rem 0.6rem; /* Asymmetrical padding looks better with the icon */
     border-radius: 12px;
     font-size: $font-ui;
@@ -530,7 +530,7 @@
       flex: 1;
       min-width: 0; /* CRITICAL: Allows the input to shrink so the button fits */
       padding: 0.4rem;
-      border: 1px solid var(--border-thin);
+      border: var(--border-thin);
       border-radius: 4px;
       background: var(--surface-secondary);
       color: inherit;
@@ -545,7 +545,7 @@
     padding: 0.5rem 1rem;
     background: var(--surface-secondary);
     color: var(--text-primary);
-    border: 1px solid var(--border-thin);
+    border: var(--border-thin);
     border-radius: var(--border-radius-global);
     cursor: pointer;
     font-size: $font-ui;

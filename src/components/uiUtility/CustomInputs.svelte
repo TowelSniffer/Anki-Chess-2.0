@@ -350,7 +350,7 @@
     flex: 1;
     min-width: 0;
     padding: 0.3rem 0.5rem;
-    border: 1px solid var(--border-thin, #ccc);
+    border: var(--border-thin);
     border-radius: 4px;
     background: var(--surface-secondary, #fff);
     color: inherit;
@@ -390,8 +390,7 @@
   }
 
   .sel-divider {
-    width: 1px;
-    background: var(--border-thin, #ccc);
+    border-left: var(--border-thin);
   }
 
   .sel-value-section {

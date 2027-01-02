@@ -152,7 +152,7 @@
   .modal-surface {
     background: var(--surface-primary, #222);
     color: var(--text-primary, #fff);
-    border: 1px solid var(--border-thin, #444);
+    border: var(--border-thin);
     border-radius: 8px;
     width: 320px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
@@ -164,7 +164,7 @@
   .modal-header {
     padding: 1rem;
     background: var(--surface-hover, #333);
-    border-bottom: 1px solid var(--border-thin, #444);
+    border-bottom: var(--border-thin);
     h3 {
       margin: 0;
       font-size: $font-heading;
@@ -193,7 +193,7 @@
     gap: 0.5rem;
     padding: 1rem;
     background: var(--surface-hover, #333);
-    border-top: 1px solid var(--border-thin, #444);
+    border-top: var(--border-thin);
 
     button {
       padding: 0.5rem 1rem;
