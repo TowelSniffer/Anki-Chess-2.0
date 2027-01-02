@@ -17,27 +17,42 @@ async function open(page: Page, boardMode = 'Viewer') {
   await page.waitForTimeout(500);
 }
 
-/** Furthest any piece is from its square, in px */
-const pieceOffset = (page: Page) =>
-  page.evaluate(() => {
-    const { orientation } = (window as any).gameStore.cg.state;
-    const board = document.querySelector('#board cg-board')!.getBoundingClientRect();
-    const size = board.width / 8;
-    let worst = 0;
-    for (const piece of document.querySelectorAll<HTMLElement & { cgKey?: string }>('#board cg-board piece')) {
-      if (!piece.cgKey) continue;
-      const file = piece.cgKey.charCodeAt(0) - 97;
-      const rank = Number(piece.cgKey[1]) - 1;
-      const white = orientation === 'white';
-      const rect = piece.getBoundingClientRect();
-      worst = Math.max(
-        worst,
-        Math.abs(rect.x - (board.x + (white ? file : 7 - file) * size)),
-        Math.abs(rect.y - (board.y + (white ? 7 - rank : rank) * size)),
-      );
+/**
+ * Checks that every piece gets to its square. Counted in frames the browser has drawn, not in
+ * seconds: on a busy computer WebKit can go for seconds without drawing, and the board only
+ * follows a new size when it does.
+ */
+async function expectPiecesOnSquares(page: Page) {
+  const offset = await page.evaluate(async () => {
+    /** Furthest any piece is from its square, in px */
+    const furthest = () => {
+      const { orientation } = (window as any).gameStore.cg.state;
+      const board = document.querySelector('#board cg-board')!.getBoundingClientRect();
+      const size = board.width / 8;
+      let worst = 0;
+      for (const piece of document.querySelectorAll<HTMLElement & { cgKey?: string }>('#board cg-board piece')) {
+        if (!piece.cgKey) continue;
+        const file = piece.cgKey.charCodeAt(0) - 97;
+        const rank = Number(piece.cgKey[1]) - 1;
+        const white = orientation === 'white';
+        const rect = piece.getBoundingClientRect();
+        worst = Math.max(
+          worst,
+          Math.abs(rect.x - (board.x + (white ? file : 7 - file) * size)),
+          Math.abs(rect.y - (board.y + (white ? 7 - rank : rank) * size)),
+        );
+      }
+      return worst;
+    };
+    // Two seconds' worth at full speed: a move takes 0.4
+    for (let frame = 0; frame < 120; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (furthest() < 1) break;
     }
-    return worst;
+    return furthest();
   });
+  expect(offset).toBeLessThan(1);
+}
 
 async function expectTapSelects(page: Page, key: string, isMobile: boolean) {
   const point = await page.evaluate((key) => {
@@ -66,7 +81,7 @@ test('taps land on the right piece after content above moves the board', async (
 test('pieces stay on their squares when the board is resized', async ({ page, isMobile }) => {
   await open(page);
   await page.evaluate(() => document.getElementById('container')!.style.setProperty('--board-size', '250px'));
-  await expect.poll(() => pieceOffset(page)).toBeLessThan(1);
+  await expectPiecesOnSquares(page);
   await expectTapSelects(page, 'd2', !!isMobile);
 });
 
@@ -75,7 +90,7 @@ test('pieces stay on their squares when the board is resized during a move', asy
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(100); // in the middle of the 400ms animation
   await page.evaluate(() => document.getElementById('container')!.style.setProperty('--board-size', '250px'));
-  await expect.poll(() => pieceOffset(page)).toBeLessThan(1);
+  await expectPiecesOnSquares(page);
 });
 
 test('the screen size arriving after the card has loaded', async ({ page, isMobile }) => {
@@ -83,7 +98,7 @@ test('the screen size arriving after the card has loaded', async ({ page, isMobi
   await page.setViewportSize({ width: 320, height: 400 });
   await open(page);
   await page.setViewportSize(size);
-  await expect.poll(() => pieceOffset(page)).toBeLessThan(1);
+  await expectPiecesOnSquares(page);
   await expectTapSelects(page, 'd2', !!isMobile);
   const gaps = await page.evaluate(() => {
     const board = document.querySelector('#board cg-board')!.getBoundingClientRect();
@@ -96,6 +111,6 @@ test('the screen size arriving after the card has loaded', async ({ page, isMobi
 test('turning the card over', async ({ page, isMobile }) => {
   await open(page, 'Puzzle');
   await page.evaluate(() => (window as any).__ANKI_CHESS_APP__.setBoardMode('Viewer'));
-  await expect.poll(() => pieceOffset(page)).toBeLessThan(1);
+  await expectPiecesOnSquares(page);
   await expectTapSelects(page, 'd2', !!isMobile);
 });
