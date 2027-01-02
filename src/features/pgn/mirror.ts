@@ -6,32 +6,33 @@ type NotationMap = { [key: string]: string };
 
 export type MirrorState = 'original' | 'original_mirror' | 'invert' | 'invert_mirror';
 
+/**
+ * Mirrors a game, unless castling is possible in it: that has no mirror image. The state is picked
+ * for the chapter a card opens on, so its other chapters can still be games with castling.
+ */
 export function mirrorPGN(parsedPGN: CustomPgnGame, mirrorState: MirrorState): MirrorState {
-  if (mirrorState === 'original') return mirrorState;
-  let pgnBaseFen = parsedPGN.tags?.FEN ?? DEFAULT_POSITION;
-  mirrorState = mirrorState as MirrorState;
-  if (mirrorState !== 'original') {
-    parsedPGN.tags ??= {};
-    parsedPGN.tags.FEN = mirrorFen(pgnBaseFen, mirrorState);
-    mirrorPgnTree(parsedPGN.moves, mirrorState);
-    const isInverted = mirrorState.includes('invert');
+  const pgnBaseFen = parsedPGN.tags?.FEN ?? DEFAULT_POSITION;
+  if (mirrorState === 'original' || checkCastleRights(pgnBaseFen)) return 'original';
+  parsedPGN.tags ??= {};
+  parsedPGN.tags.FEN = mirrorFen(pgnBaseFen, mirrorState);
+  mirrorPgnTree(parsedPGN.moves, mirrorState);
+  const isInverted = mirrorState.includes('invert');
 
-    if (parsedPGN.tags) {
-      // Handle Tag swapping
-      if (
-        isInverted &&
-        parsedPGN.tags.White &&
-        parsedPGN.tags.Black &&
-        parsedPGN.tags.White.toLowerCase() !== 'white' &&
-        parsedPGN.tags.Black.toLowerCase() !== 'black'
-      ) {
-        // Names, ratings, titles and the result all change sides
-        swapPlayers(parsedPGN.tags as Record<string, unknown>);
-      }
+  if (parsedPGN.tags) {
+    // Handle Tag swapping
+    if (
+      isInverted &&
+      parsedPGN.tags.White &&
+      parsedPGN.tags.Black &&
+      parsedPGN.tags.White.toLowerCase() !== 'white' &&
+      parsedPGN.tags.Black.toLowerCase() !== 'black'
+    ) {
+      // Names, ratings, titles and the result all change sides
+      swapPlayers(parsedPGN.tags as Record<string, unknown>);
     }
-    if (parsedPGN.gameComment) {
-      mirrorDiags(parsedPGN.gameComment, mirrorState);
-    }
+  }
+  if (parsedPGN.gameComment) {
+    mirrorDiags(parsedPGN.gameComment, mirrorState);
   }
   return mirrorState;
 }

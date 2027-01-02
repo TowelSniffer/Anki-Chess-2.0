@@ -343,6 +343,25 @@ test.describe('in review', () => {
     expect(first.sort()).toEqual(['Kd1', 'Kf1', 'e4']);
   });
 
+  // Castling has no mirror image, so a chapter it can happen in is shown as it is
+  for (const mirrorState of ['original_mirror', 'invert', 'invert_mirror'] as const)
+    test(`from a mirrored card to a game with castling (${mirrorState})`, async ({ page }) => {
+      const game = '[Event "game"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 *';
+      await openCard(page, { boardMode: 'Puzzle', pgn: study(two, game), mirrorState });
+      await showBack(page);
+      const fen = await store(page, 'fen');
+      await open(page, 2);
+      expect(await store(page, 'parseError')).toBeNull();
+      await run(page, 'g.last()');
+      expect(await store(page, 'fen')).toContain(
+        'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1',
+      );
+      await open(page, 1); // can't castle: mirrored, like the card
+      expect(await store(page, 'startFen')).not.toBe('6k1/8/8/8/8/8/P7/K7 w - - 0 1');
+      await open(page, 0);
+      expect(await store(page, 'fen')).toBe(fen);
+    });
+
   for (const mirrorState of ['original_mirror', 'invert'] as const)
     test(`a mirrored card stays as it was (${mirrorState})`, async ({ page }) => {
       await openCard(page, { boardMode: 'Puzzle', pgn: two, mirrorState });
