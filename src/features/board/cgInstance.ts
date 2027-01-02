@@ -4,8 +4,9 @@ import type { Square } from 'chess.js';
 import type { GameStore } from '$stores/gameStore.svelte';
 import type { BoardEditor } from '$stores/boardEditor.svelte';
 import type { CustomShape } from '$Types/ChessStructs';
-import { getLegalMove, isPromotion } from '$features/chessJs/chessFunctions';
-import { shapePriority, stringifyShapes } from '$features/board/arrows';
+import { isPromotion } from '$features/chessJs/chessFunctions';
+import { stringifyShapes } from '$features/board/arrows';
+import { moveForClick } from '$features/board/clickMove';
 import { handleUserMove } from '$features/chessJs/puzzleLogic';
 import { navigateNextMove } from '$features/pgn/pgnNavigate';
 import { NULL_MOVE } from '$features/pgn/pgnParsing';
@@ -13,100 +14,38 @@ import { NULL_MOVE } from '$features/pgn/pgnParsing';
 // --- Logic Handlers ---
 
 /**
- * Handles the 'select' event (Clicking a square).
- * Used for:
- * 1. Smart Moves (Clicking an arrow destination)
- * 2. Manual Click-to-Move handling (if needed)
+ * A square was clicked, tapped, or a drag started on it. Plays the move a single click stands
+ * for, if any: a move by the selected piece goes through handleAfter.
  */
-function handleSelect(key: Key, store: GameStore) {
+function handleSelect(square: Square, store: GameStore) {
   if (store.playback.isPlaying) return;
-  // type assertion as clicked square cannot be 'a0'
-  const orig = store.cgSelected; // Logged synchronously in ChessgroundBoard.svelte
-  const dest = key as Square; // This will be a delayed asynchronous result (Chessground)
 
   // prevent out of turn moves in Puzzle mode
-  const isNotPuzzleTurn =
-    /^(Puzzle|AI)$/.test(store.boardMode) && store.turn !== store.playerColor[0];
-  if (isNotPuzzleTurn) return;
+  const isPlayerOnly = /^(Puzzle|AI)$/.test(store.boardMode);
+  if (isPlayerOnly && store.turn !== store.playerColor[0]) return;
 
-  // A. Check for Promotion via Click-to-Move (Piece already selected -> Click destination)
-  const isPromote = orig && dest && isPromotion(orig as Square, dest, store.fen);
-  const legalMoveCheck =
-    orig && dest && getLegalMove({ from: orig as Square, to: dest }, store.fen);
-  if (legalMoveCheck || isPromote) {
-    /**
-     * Checks if user makes a standard click to move
-     * NOTE: we defer to default click to move here as move: event will be called after select event
-     */
-    return;
-  }
-
-  // B. Smart Arrow / PGN Moves (Viewer Mode)
-  // Check if we clicked a destination square that has a high-priority arrow pointing to it
-  let moveCheck = null;
-  const tempChess = store.newChess(store.fen);
-  let matchingArrow: CustomShape | undefined;
-  const engineMove =
-    store.boardMode === 'Viewer' ? store.engineStore.getBestMoveTo(store.fen, dest) : undefined;
-  if (store.boardMode === 'Viewer') {
-    const arrows = store.systemShapes.filter((s) => s.dest === dest);
-    // The main line first, also when its arrow is coloured as a blunder or a good move
-    const mainMove = store.getMoveByPath(navigateNextMove(store.pgnPath));
-    matchingArrow = arrows.find((s) => s.san === mainMove?.san);
-    for (const brushType of shapePriority) {
-      if (matchingArrow) break;
-      matchingArrow = arrows.find((s) => s.brush === brushType);
-    }
-
-    if (matchingArrow) {
-      // Case 1: Clicked an Arrow -> Play that move
-      // (several engine arrows can end on one square: take its best move there)
-      const isEngineArrow = /^stockfish/.test(matchingArrow.brush ?? '');
-      const san = (isEngineArrow && engineMove) || matchingArrow.san;
-      if (san) moveCheck = tempChess.move(san);
-    }
-  }
-
-  if (!moveCheck && store.getUserConfig.singleClickMove) {
-    // Case 2: Clicked a square with only ONE legal move reaching it (Ambiguity check)
-    // useful for rapid clicking in viewer
-    const allMoves = tempChess.moves({ verbose: true });
-    const movesToSquare = allMoves.filter((move) => move.to === key);
-    if (movesToSquare.length === 1) {
-      moveCheck = movesToSquare[0];
-    } else if (engineMove) {
-      // Several can, and the engine ranks them (Lc0 looks at every move, with few arrows)
-      moveCheck = tempChess.move(engineMove);
-    }
-  }
-  if (moveCheck) {
-    const moveSan = moveCheck.promotion ? moveCheck.san : undefined;
-    handleUserMove(store, moveCheck.from, moveCheck.to, moveSan);
-  }
+  const isViewer = store.boardMode === 'Viewer';
+  const move = moveForClick({
+    fen: store.fen,
+    square,
+    selected: store.selectedBeforeClick,
+    // Elsewhere they show moves that were or could have been played before, not the next ones
+    arrows: isViewer ? store.systemShapes : [],
+    mainMove: store.getMoveByPath(navigateNextMove(store.pgnPath))?.san,
+    engineMove: isViewer ? store.engineStore.getBestMoveTo(store.fen, square) : undefined,
+    singleClick: store.getUserConfig.singleClickMove,
+  });
+  if (move?.san) handleUserMove(store, move.san);
+  else if (move) store.setPendingPromotion(move.from, move.to);
 }
 
-function handleAfter(orig: Key, dest: Key, store: GameStore) {
-  const from = orig as Square;
-  const to = dest as Square;
+/** The user moved a piece on the board, by dragging it or by clicking it and then a square */
+function handleAfter(from: Square, to: Square, store: GameStore) {
   // Moves are playing on the puzzle: put the piece back
-  if (store.playback.isPlaying) {
-    store.takeBackOnBoard();
-    return;
-  }
-
-  const promoteCheck = isPromotion(from, to, store.fen);
-  if (promoteCheck) {
-    store.setPendingPromotion(from, to);
-    return;
-  }
-
-  const moveCheck = from && to && getLegalMove({ from: from as Square, to: to }, store.fen);
-  moveCheck && handleUserMove(store, from, to);
+  if (store.playback.isPlaying) store.takeBackOnBoard();
+  else if (isPromotion(from, to, store.fen)) store.setPendingPromotion(from, to);
+  else handleUserMove(store, { from, to });
 }
-
-/**
- * Called when User manually moves a piece or when running cg.move
- */
 
 function handleUserDraw(shapes: DrawShape[], store: GameStore) {
   // User-drawn shapes are always on real squares, so they satisfy CustomShape
@@ -248,7 +187,7 @@ export function getCgConfig(store: GameStore) {
     },
     events: {
       select: (key: Key) => {
-        handleSelect(key, store);
+        handleSelect(key as Square, store); // never 'a0', which is for pieces off the board
       },
       change: undefined,
     },
@@ -259,7 +198,7 @@ export function getCgConfig(store: GameStore) {
       dests: store.dests,
       events: {
         after: (orig: Key, dest: Key) => {
-          handleAfter(orig, dest, store);
+          handleAfter(orig as Square, dest as Square, store);
         },
       },
     },

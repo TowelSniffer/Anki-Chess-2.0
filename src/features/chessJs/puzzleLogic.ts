@@ -1,5 +1,5 @@
 import { tick } from 'svelte';
-import type { Move, Square } from 'chess.js';
+import type { Move } from 'chess.js';
 import type { CustomPgnMove, PgnPath } from '$Types/ChessStructs';
 import type { GameStore } from '$stores/gameStore.svelte';
 import { playSound } from '$features/audio/audio';
@@ -97,20 +97,12 @@ export async function startAiGame(store: GameStore): Promise<void> {
 
 // --- Main Handler ---
 
-export async function handleUserMove(
-  store: GameStore,
-  orig: Square,
-  dest: Square,
-  san?: string,
-  promotionRole?: string,
-) {
+/** Plays a move by the user. Nothing happens when it isn't legal. */
+export async function handleUserMove(store: GameStore, input: MoveInput) {
   // Clear any existing wrong move highlight on new attempt
   store.wrongMove = null;
 
-  const moveObject: MoveInput = promotionRole
-    ? { from: orig, to: dest, promotion: promotionRole }
-    : { from: orig, to: dest };
-  const move = getLegalMove(san ?? moveObject, store.fen);
+  const move = getLegalMove(input, store.fen);
   if (!move) return;
 
   if (store.boardMode === 'AI') {

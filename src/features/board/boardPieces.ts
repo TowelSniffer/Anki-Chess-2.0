@@ -44,6 +44,11 @@ export class BoardPieces {
     this.#getBoard()?.set({ fen });
   }
 
+  /** Shows a move before it is played: a pawn whose new piece is still being picked */
+  preview(from: Key, to: Key) {
+    this.#getBoard()?.move(from, to); // nothing happens when the user moved it there already
+  }
+
   /** Goes to a position in the game, from whichever one is on the board */
   follow(fen: string, move: CustomPgnMove | null): BoardChange {
     const from = this.#shown;

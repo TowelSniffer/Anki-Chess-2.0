@@ -275,13 +275,12 @@
     flashState = mapColor(type) as PuzzleScored;
   }
 
-  function trackSlectedPiece(): void {
-    /*
-     * We must track selected piece so our single click move logic can compare it
-     * to the against the new value in select:
-     */
-    const cgStateSelected = gameStore.cg?.state.selected;
-    gameStore.cgSelected = cgStateSelected;
+  /**
+   * Notes the selected square as a click begins, for handleSelect in cgInstance.ts. By the time
+   * Chessground reports the click (it does so later, on a timer) the selection has changed.
+   */
+  function rememberSelection(): void {
+    gameStore.selectedBeforeClick = gameStore.cg?.state.selected;
   }
 
   function handleWheel(e: WheelEvent): void {
@@ -327,7 +326,7 @@
       aria-label="Chess Board"
       class:tappable={!gameStore.viewOnly}
       use:gameStore.loadCgInstance
-      onpointerdown={trackSlectedPiece}
+      onpointerdown={rememberSelection}
       onwheel={isViewerMode ? handleWheel : null}
       class:view-only={gameStore.viewOnly}
     ></div>

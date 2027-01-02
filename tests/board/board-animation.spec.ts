@@ -105,13 +105,19 @@ test('moves made by the user', async ({ page }) => {
 });
 
 test('promoting: picking a piece, and changing your mind', async ({ page }) => {
-  await open(page, { pgn: free });
+  await open(page, { pgn: free, config: { singleClickMove: true } });
   await play(page, 'c7', 'c8');
   expect(await takeTrace(page)).toEqual(['c7-c8']);
   await page.evaluate(() => (window as any).gameStore.cancelPromotion());
   expect(await trace(page)).toEqual(['c8-c7']);
   await play(page, 'h2', 'h4'); // the board still takes moves
   expect(await trace(page)).toEqual(['h2-h4', '♪move']);
+  await trace(page, 'g.reset()');
+
+  await clickSquare(page, 'c8'); // a single click: only the pawn can go there
+  expect(await takeTrace(page)).toEqual(['c7-c8']);
+  await page.locator('button[aria-label="Promote to Bishop"]').click();
+  expect(await trace(page)).toEqual(['♪promote', 'xc8']);
   await trace(page, 'g.reset()');
 
   await drag(page, 'c7', 'c8');

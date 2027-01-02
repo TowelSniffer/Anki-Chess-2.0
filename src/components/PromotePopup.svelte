@@ -22,7 +22,7 @@
 
     const { from, to } = gameStore.pendingPromotion;
 
-    handleUserMove(gameStore, from, to, undefined, role);
+    handleUserMove(gameStore, { from, to, promotion: role });
     gameStore.pendingPromotion = null;
   }
 

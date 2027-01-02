@@ -54,9 +54,8 @@ export class GameStore {
   timerStore: TimerStore;
 
   // --- Trackers ---
-  lastSelected: Key | undefined = undefined;
-  // Square selected on pointer down, logged synchronously in ChessgroundBoard.svelte
-  cgSelected: Key | undefined = undefined;
+  /** Set on pointer down in ChessgroundBoard.svelte, before Chessground handles the click */
+  selectedBeforeClick: Key | undefined = undefined;
 
   // --- Board State ---
   cg?: Api;
@@ -1157,7 +1156,7 @@ export class GameStore {
     this.cg?.setAutoShapes([]); // so were the arrows: turning the board round draws it at once
     this.mistakes = 0;
     this.mistakesOnMove = 0;
-    this.cgSelected = undefined;
+    this.selectedBeforeClick = undefined;
     this.pendingPromotion = null;
     this.wrongMove = null;
     this.#viewOnly = false;
@@ -1948,6 +1947,7 @@ export class GameStore {
 
   setPendingPromotion(from: Square, to: Square) {
     this.pendingPromotion = { from, to };
+    this.pieces.preview(from, to);
     this.timerStore.pause();
   }
 
