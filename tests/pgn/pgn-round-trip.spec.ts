@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { escapeTag, getPgnTagValue, parsePGN, setPgnTag } from '$features/pgn/pgnParsing';
-import { openCard, store, turnEngineOn } from './support/card';
+import { openCard, store, turnEngineOn } from '../support/card';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 

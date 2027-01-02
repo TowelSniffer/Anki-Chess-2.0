@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { drawnEngineArrows, openReviewer, test } from './support/anki';
+import { drawnEngineArrows, openReviewer, test } from '../support/anki';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Chess } from 'chess.js';
-import { bottomColor, clickSquare, evalBar, expectWhiteShare, openCard, play, showBack, store, turnEngineOn, winChance } from './support/card';
-import { loadRecording, type RecordedSearch, type Recording } from './support/replayEngine';
+import { bottomColor, clickSquare, evalBar, expectWhiteShare, openCard, play, showBack, store, turnEngineOn, winChance } from '../support/card';
+import { loadRecording, type RecordedSearch, type Recording } from '../support/replayEngine';
 
 // What the template makes of three real engines, replayed from recordings (see
 // scripts/record-engines.ts). The expected values are read from the same recordings here,

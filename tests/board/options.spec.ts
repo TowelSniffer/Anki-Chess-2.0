@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { clickSquare, openCard, play, showBack, store, turnEngineOn } from './support/card';
+import { clickSquare, openCard, play, showBack, store, turnEngineOn } from '../support/card';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 

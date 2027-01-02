@@ -6,6 +6,11 @@
   "scripts": {
     "test:e2e": "docker run --rm --network='host' -u $(id -u):$(id -g) -v $(pwd):/work/ -w /work/ mcr.microsoft.com/playwright:v1.60.0-jammy npx playwright test",
     "test:e2e-ui": "docker run --rm --network='host' -u $(id -u):$(id -g) -v $(pwd):/work/ -w /work/ mcr.microsoft.com/playwright:v1.60.0-jammy npx playwright test --ui",
+    "test:logic": "npm run test:e2e -- tests/logic",
+    "test:pgn": "npm run test:e2e -- tests/pgn",
+    "test:board": "npm run test:e2e -- tests/board",
+    "test:engine": "npm run test:e2e -- tests/engine",
+    "test:anki": "npm run test:e2e -- tests/anki",
     "fix:permissions": "sudo chown -R $(id -u):$(id -g) node_modules/ .vite/ test-results/",
     "predev": "tsx scripts/setup-stockfish.ts && tsx scripts/build-pieces.ts && tsx scripts/build-keybinds.ts",
     "prebuild": "tsx scripts/setup-stockfish.ts && tsx scripts/build-pieces.ts && tsx scripts/build-keybinds.ts",
