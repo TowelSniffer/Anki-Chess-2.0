@@ -65,3 +65,51 @@ test('an engine swap cut short by the next card leaves the engine off', async ({
   });
   expect(brushes).not.toContain('stockfish');
 });
+
+for (const how of ['removed', 'emptied'])
+  test(`the engine stops when Anki wipes the page under the app (root ${how})`, async ({ page }) => {
+    await openCard(page, { pgn: '1. e4 e5 2. Nf3 *', engine: [{ score: 'cp 35', pv: 'd2d4' }] });
+    await turnEngineOn(page);
+    await expect
+      .poll(() => page.evaluate(() => (window as any).gameStore.engineStore.isThinking))
+      .toBe(true);
+
+    const result = await page.evaluate(async (how) => {
+      const w = window as any;
+      const old = w.gameStore;
+      const root = document.getElementById('chessRs-persistent-root')!;
+      w.engineLog = [];
+      if (how === 'removed') root.remove();
+      else root.innerHTML = '';
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const stopped = w.engineLog.includes('stop') && !old.engineStore.enabled;
+
+      w.mountChess(); // the next card
+      const { engineStore } = w.gameStore;
+      return { stopped, newApp: w.gameStore !== old, enabled: engineStore.enabled };
+    }, how);
+    expect(result).toEqual({ stopped: true, newApp: true, enabled: false });
+    await expect(page.locator('#board piece').first()).toBeVisible();
+  });
+
+test('what the engine still says about an earlier card is ignored', async ({ page }) => {
+  await openCard(page, { pgn: '1. e4 e5 2. Nf3 *', engine: [{ score: 'cp 35', pv: 'd2d4' }] });
+  await turnEngineOn(page);
+  const thinking = () => page.evaluate(() => (window as any).gameStore.engineStore.isThinking);
+  await expect.poll(thinking).toBe(true);
+  const commands: string[] = await page.evaluate(() => (window as any).engineLog);
+  expect(commands.indexOf('stop')).toBeGreaterThan(-1); // ends a search left running
+  expect(commands.indexOf('stop')).toBeLessThan(commands.findIndex((c) => c.startsWith('go')));
+
+  const stale = await page.evaluate(async () => {
+    const w = window as any;
+    const { engineStore } = w.gameStore;
+    await engineStore.stopAndClear();
+    await engineStore.stop();
+    engineStore.engineAnalysis.clear();
+    w.__CHESS_WORKER__.onmessage({ data: 'info depth 9 multipv 1 score cp 9 nodes 1 nps 1 pv a2a3' });
+    w.__CHESS_WORKER__.onmessage({ data: 'bestmove a2a3' });
+    return engineStore.engineAnalysis.size;
+  });
+  expect(stale).toBe(0);
+});

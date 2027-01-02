@@ -167,9 +167,14 @@ test('analysisTime and analysisLines', async ({ page }) => {
   await turnEngineOn(page);
   await expect.poll(() => engineLog(page)).toContain('go infinite');
   expect(await engineLog(page)).toContain('setoption name MultiPV value 3');
-  expect(await engineLog(page)).not.toContain('stop');
+  // Since the search began: starting the engine sends a stop of its own
+  const sinceGo = async () => {
+    const log: string[] = await engineLog(page);
+    return log.slice(log.indexOf('go infinite'));
+  };
+  expect(await sinceGo()).not.toContain('stop');
   await page.waitForTimeout(1200);
-  expect(await engineLog(page)).toContain('stop');
+  expect(await sinceGo()).toContain('stop');
 });
 
 for (const [aiElo, sent] of [[1800, 1800], [500, 1320], [4000, 3190]])

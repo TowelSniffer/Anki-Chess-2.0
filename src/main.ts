@@ -93,13 +93,19 @@ const mountApp = () => {
   // Fetch or construct the permanent, body-anchored persistent wrapper
   let persistentRoot = document.getElementById('chessRs-persistent-root');
 
+  // Anki can wipe the page under a running app. It would carry on unseen, engine included.
+  if (!isAppOnPage()) {
+    destroyApp();
+    persistentRoot = null;
+  }
+
   if (!persistentRoot) {
     persistentRoot = document.createElement('div');
     persistentRoot.id = 'chessRs-persistent-root';
     document.body.appendChild(persistentRoot);
 
     // Mount exactly once on global window structure
-    (window as any).__ANKI_CHESS_APP__ = mount(App, {
+    const app = mount(App, {
       target: persistentRoot,
       props: {
         rawPgn: pgnContent,
@@ -109,6 +115,10 @@ const mountApp = () => {
         cardKey,
       },
     });
+    (window as any).__ANKI_CHESS_APP__ = app;
+    // Anki re-runs this script for every card, and only the copy of Svelte that mounted the app
+    // can unmount it: another copy's unmount() does nothing, so onDestroy would never run
+    (window as any).__ANKI_CHESS_UNMOUNT__ = () => unmount(app);
   } else {
     // SMOOTH TRANSITION: Application already exists; push changes down reactive lanes
 
@@ -212,7 +222,13 @@ if (typeof (window as any).onUpdateHook !== 'undefined') {
   }
 }
 
-function completeSelfDestruct() {
+/** False when there is no app, and when Anki has removed or emptied its root element */
+function isAppOnPage() {
+  return !!document.getElementById('chessRs-persistent-root')?.firstChild;
+}
+
+/** Stops the running app and removes it, whether or not its elements are still on the page */
+function destroyApp() {
   if (typeof (window as any).__ANKI_CHESS_TEARDOWN__ === 'function') {
     (window as any).__ANKI_CHESS_TEARDOWN__();
     delete (window as any).__ANKI_CHESS_TEARDOWN__;
@@ -220,17 +236,22 @@ function completeSelfDestruct() {
 
   if ((window as any).__ANKI_CHESS_APP__) {
     try {
-      unmount((window as any).__ANKI_CHESS_APP__);
+      (window as any).__ANKI_CHESS_UNMOUNT__?.();
     } catch (e) {
       console.warn('Clean unmount failed', e);
     }
     delete (window as any).__ANKI_CHESS_APP__;
+    delete (window as any).__ANKI_CHESS_UNMOUNT__;
   }
 
   const persistentRoot = document.getElementById('chessRs-persistent-root');
   if (persistentRoot) {
     persistentRoot.remove();
   }
+}
+
+function completeSelfDestruct() {
+  destroyApp();
 
   // Stop observing once the app has cleanly self-destructed
   if ((window as any).__ANKI_CHESS_OBSERVER__) {
@@ -250,6 +271,9 @@ if (!(window as any).__ANKI_CHESS_OBSERVER__) {
     // a foreign note type has loaded. Trigger clean up pipelines instantly.
     if (hasActiveApp && !markerExists) {
       completeSelfDestruct();
+    } else if ((window as any).__ANKI_CHESS_APP__ && !isAppOnPage()) {
+      // The app itself was wiped: stop it now, the next card mounts a new one
+      destroyApp();
     }
   });
 

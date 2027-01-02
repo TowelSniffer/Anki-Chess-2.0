@@ -914,6 +914,7 @@ export class EngineStore {
 
       // Boot the engine passing the requested index
       this.#sendUci(`START:${idx}`);
+      this.#sendUci('stop'); // see below: the add-on's engine even outlives the page
       this.#sendUci('uci');
     } else {
       // --- Web Worker Boot & Reconnection ---
@@ -949,6 +950,9 @@ export class EngineStore {
           // State Machine: Ping it to verify it's alive and ready
         };
 
+        // The engine outlives the card, and may still be thinking about a position from a page
+        // Anki wiped. It would hold up the next search, and its lines would pass for ours.
+        this.#sendUci('stop');
         // Ping the worker to trigger the uciok -> readyok chain
         this.#sendUci('uci');
       } catch (e) {
@@ -1048,6 +1052,9 @@ export class EngineStore {
       }
       return;
     }
+
+    // Not ours: the end of a search some earlier card started (see #initWorker)
+    if (!this.isThinking) return;
 
     // ALWAYS process bestmove to unlock the engine's idle promises
     if (msg.startsWith('bestmove')) {

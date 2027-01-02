@@ -301,7 +301,17 @@ export class GameStore {
 
     // Set cg config
     $effect(() => {
-      this.cg?.set(this.boardConfig);
+      const config = this.boardConfig;
+      const cg = this.cg;
+      if (!cg) return;
+      // Turning the board round replaces its elements at once. A redraw already waiting for the
+      // next frame then draws the new arrows on the old elements, and Chessground takes the new
+      // ones to be up to date, whatever they show. This runs between the two redraws ('' would
+      // mean no arrows).
+      if ('orientation' in config && config.orientation !== cg.state.orientation) {
+        requestAnimationFrame(() => (cg.state.drawable.prevSvgHash = 'outdated'));
+      }
+      cg.set(config);
     });
 
     // Chessground only adds or removes the coordinates when it redraws the whole board
@@ -1228,6 +1238,7 @@ export class GameStore {
 
   #resetGameState() {
     this.cg?.cancelPremove(); // it was meant for the game being left
+    this.cg?.setAutoShapes([]); // so were the arrows: turning the board round draws it at once
     this.errorCount = 0;
     this.cgSelected = undefined;
     this.cgDrag = undefined;
