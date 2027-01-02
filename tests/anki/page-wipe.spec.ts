@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openCard, turnEngineOn } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 for (const how of ['removed', 'emptied'])
   test(`the engine stops when Anki wipes the page under the app (root ${how})`, async ({ page }) => {
     await openCard(page, { pgn: '1. e4 e5 2. Nf3 *', engine: [{ score: 'cp 35', pv: 'd2d4' }] });

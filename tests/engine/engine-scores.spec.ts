@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { bottomColor, evalBar, expectWhiteShare, openCard, play, turnEngineOn, winChance } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const start = { w: '4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1', b: '4k3/4p3/8/8/8/8/4P3/4K3 b - - 0 1' };
 const card = (fen: string, moves = '*') => `[FEN "${fen}"]\n[SetUp "1"]\n\n${moves}`;
 const pv = { w: 'e2e4 e7e5', b: 'e7e5 e2e4' };

@@ -2,8 +2,6 @@
 import { test, expect } from '@playwright/test';
 import { GoodMoves, type MoveScore } from '../../src/features/engine/goodMoves';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const cp = (value: number): MoveScore => ({ value, isMate: false });
 const mate = (value: number): MoveScore => ({ value, isMate: true });
 

@@ -4,8 +4,6 @@ import { openCard, turnEngineOn } from '../support/card';
 import { openEditor, run } from '../support/editor';
 import defaultConfig from '../../src/anki/templates/default_config.json' with { type: 'json' };
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const select = (page: Page, label: string) =>
   page.locator('.selector-wrapper').filter({ has: page.locator('.sel-label', { hasText: new RegExp(`^${label}$`) }) });
 

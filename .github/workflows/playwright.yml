@@ -1,9 +1,10 @@
 name: Playwright Tests
+# Not on every push: the tests are run before pushing. Start them by hand before a release, with
+# "Run workflow" on the Actions page. They then run on a clean copy, in every browser.
 on:
-  push:
-    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+  workflow_dispatch:
 jobs:
   test:
     timeout-minutes: 60

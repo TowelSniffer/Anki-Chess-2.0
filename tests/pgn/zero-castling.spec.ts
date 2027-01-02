@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { normalizeCastling } from '$features/pgn/pgnParsing';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 // Castling written with zeros, as exported by ChessBase and other sources (#117)
 const zeroCastlePgn = `
 [Event "Zero castling"]

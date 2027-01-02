@@ -2,8 +2,6 @@ import { test, expect } from '@playwright/test';
 import { isEngineChapter, opensEngineCard, parseMultiPgn } from '$features/pgn/pgnMulti';
 import { castlingRights, enginePositionProblem } from '$features/chessJs/positions';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const FEN = '4k3/8/8/8/8/8/8/R3K3 w Q - 0 1';
 const PUZZLE = '[ClozeMap "1:0,2:1"]\n[ChapterName "Puzzle"]\n\n1. e4 e5 *';
 const ENGINE = `[ChapterName "Engine"]\n[EngineCard "true"]\n[SetUp "1"]\n[FEN "${FEN}"]\n\n*`;

@@ -3,8 +3,6 @@ import { test, expect } from '@playwright/test';
 import { BOARD_THEMES } from '$features/board/themeData';
 import { mirrorFen } from '$features/pgn/mirror';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const noCastlePgn = `
 [FEN "r7/pppq1kpp/3p1n2/2b5/3nP1b1/P1NP4/1PPQ1PPP/R1B2RK1 w - - 3 12"]
 [SetUp "1"]

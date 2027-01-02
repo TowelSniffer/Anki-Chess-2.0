@@ -2,8 +2,6 @@ import { test, expect } from '@playwright/test';
 import { openCard, store, turnEngineOn } from '../support/card';
 import { loadRecording } from '../support/replayEngine';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 test('an engine swap cut short by the next card leaves the engine off', async ({ page }) => {
   await openCard(page, { pgn: '1. e4 e5 2. Nf3 *', engine: [{ score: 'cp 35', pv: 'd2d4' }] });
   const engine = (key: string) =>

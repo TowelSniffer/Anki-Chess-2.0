@@ -3,8 +3,6 @@ import { test, expect, type Page } from '@playwright/test';
 import { openCard, play, showBack, store, turnEngineOn } from '../support/card';
 import { openEditor, run } from '../support/editor';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const chapter = (section: string, name: string, moves: string, tags = '') =>
   `[StudyName "${section}"]\n[ChapterName "${name}"]\n${tags}\n${moves} *`;
 const card = (name: string, moves = '1. e4 e5') => chapter('Flashcards', name, moves);

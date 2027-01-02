@@ -1,8 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { clickSquare, openCard, play, showBack, showCard, store, turnEngineOn } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const fen = '4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1';
 const line = `[White "White"]\n[Black "Black"]\n[FEN "${fen}"]\n[SetUp "1"]\n\n`;
 const puzzle = `${line}1. e4 {First note} (1. e3 Kd7 2. Ke2) 1... e5 2. Ke2 Ke7 3. Kd3 *`;

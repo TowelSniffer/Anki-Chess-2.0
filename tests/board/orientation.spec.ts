@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { bottomColor, evalBar, expectWhiteShare, nextCard, openCard, play, settledBar, showBack, store } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 // No castling rights, so Mirror can swap the colours. The first move's saved eval is clearly
 // good for White; Mirror's "invert" has to turn it into the same thing for Black.
 const cards = {

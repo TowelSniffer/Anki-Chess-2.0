@@ -4,8 +4,6 @@ import { playerInfo } from '$features/pgn/players';
 import { parsePGN } from '$features/pgn/pgnParsing';
 import { mirrorPGN } from '$features/pgn/mirror';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 // Black to move, white has three pawns more (the rooks and knights are level)
 const puzzleFen = '8/8/1k6/7R/p2P4/2nN1PP1/2r3P1/6K1 b - - 0 40';
 const puzzlePgn = `

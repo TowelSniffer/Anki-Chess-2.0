@@ -1,8 +1,6 @@
 import { expect } from '@playwright/test';
 import { clickSquare, drawnEngineArrows, occupied, openReviewer, test } from '../support/anki';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const WHITE = '1. e4 e5 2. Nf3 Nc6 *';
 const BLACK = '[SetUp "1"]\n[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]\n\n1... e5 2. Nf3 *';
 

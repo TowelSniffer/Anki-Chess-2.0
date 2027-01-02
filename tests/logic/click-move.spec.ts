@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { moveForClick, type BoardClick } from '$features/board/clickMove';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 // Both knights and the king can go to d2, only the rook to h5
 const fen = '4k3/8/8/8/8/5N2/8/1N2K2R w K - 0 1';
 const arrow = (san: string, dest: string, brush: string) => ({ orig: 'a1', dest, san, brush }) as any;

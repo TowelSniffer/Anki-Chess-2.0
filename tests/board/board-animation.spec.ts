@@ -3,8 +3,6 @@ import { test, expect, type Page } from '@playwright/test';
 import { clickSquare, openCard, pieces, play, store, type CardOptions } from '../support/card';
 import { takeTrace, traceBoard } from '../support/boardTrace';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const setUp = (fen: string) => `[FEN "${fen}"]\n[SetUp "1"]\n\n`;
 // Castling both ways, a promotion that captures, and en passant
 const line = `${setUp('3rk2r/2P1p1pp/8/3P4/8/8/4P2P/R3K2R b KQk - 0 1')}1... O-O (1... e6 2. dxe6) 2. cxd8=Q Rxd8 3. O-O-O e5 4. dxe6 Kh8 *`;

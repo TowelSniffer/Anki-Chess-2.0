@@ -12,8 +12,6 @@ import {
   removeFrom,
 } from '../../src/features/pgn/treeEdits';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Runs without a browser');
-
 function read(pgn: string): CustomPgnGame {
   const { parsedPgn } = parsePGN(pgn);
   augmentPgnTree(parsedPgn.moves, [], new Chess(), new Map());
@@ -29,11 +27,14 @@ function check(game: CustomPgnGame) {
   const before = lines(game).sort();
   augmentPgnTree(game.moves, [], new Chess(), new Map()); // throws at a move out of place
   expect(lines(game).sort()).toEqual(before);
-  for (const [move, path] of pathsOf(game.moves)) {
-    expect(move.pgnPath).toEqual(path);
+  // All moves at once: an expect() for each takes most of the test's time
+  const places = [...pathsOf(game.moves)];
+  expect(places.map(([move]) => move.pgnPath)).toEqual(places.map(([, path]) => path));
+  const lost = places.filter(([move, path]) => {
     const { line, index } = locate(game.moves, path)!;
-    expect(line[index]).toBe(move);
-  }
+    return line[index] !== move;
+  });
+  expect(lost).toEqual([]);
 }
 
 test('where nothing is', () => {

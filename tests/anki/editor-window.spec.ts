@@ -3,8 +3,6 @@ import { expect, type Page } from '@playwright/test';
 import { REQUIRED_BRIDGE_VERSION } from '../../src/anki/addon';
 import { occupied, openReviewer, test } from '../support/anki';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const game = (name: string, fen: string, moves: string) =>
   `[Event "${name}"]\n[FEN "${fen}"]\n[SetUp "1"]\n\n${moves} *`;
 const pawns = game('one', '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', '1. e4 Kd7');

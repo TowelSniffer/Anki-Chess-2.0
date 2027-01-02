@@ -4,8 +4,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openCard, showCard, store, turnEngineOn } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 /** Scores for the side to move, by the moves played so far. '*' is for all other moves. */
 type Scores = Record<string, Record<string, string>>;
 

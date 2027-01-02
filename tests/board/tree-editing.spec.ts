@@ -3,8 +3,6 @@ import { test, expect, type Page } from '@playwright/test';
 import { pieces, play, store } from '../support/card';
 import { openEditor, run } from '../support/editor';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const pgn = `[White "Ann"]
 [Black "Bob"]
 

@@ -7,8 +7,6 @@ import { loadRecording, type RecordedSearch, type Recording } from '../support/r
 // scripts/record-engines.ts). The expected values are read from the same recordings here,
 // separately from the template's own code.
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const START = new Chess().fen();
 const engines = [
   { kind: 'stockfish-js', shown: 'Stockfish.js 18 (WASM-Lite)' },

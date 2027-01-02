@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readEval, savedWinChance } from '$features/pgn/evalText';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 test('reads the ways a PGN writes an evaluation', () => {
   expect(readEval('0.3')).toEqual({ text: '+0.30', side: 'w' });
   expect(readEval('+2.35')).toEqual({ text: '+2.35', side: 'w' });

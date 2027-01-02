@@ -3,8 +3,6 @@ import { SQUARES } from 'chess.js';
 import { isEnginePosition, isLegalPosition, openPosition } from '$features/chessJs/positions';
 import { finalPosition, hasIllegalStart } from '$features/pgn/pgnMulti';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const NO_KINGS = '8/pp3ppp/4p3/3p4/3P4/4P3/PP3PPP/8 w - - 0 1';
 const TWO_KINGS = '4k3/8/8/8/8/8/8/K3K2R w K - 0 1';
 const EDGE_PAWN = '4k2P/8/8/8/8/8/8/p3K3 w - - 0 1';

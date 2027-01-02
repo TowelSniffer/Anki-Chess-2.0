@@ -3,8 +3,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { clickSquare, nextCard, openCard, pieces, play, showBack, store } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const start = '[FEN "4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1"]\n[SetUp "1"]\n\n';
 const long = `${start}1. e4 e5 2. Ke2 Ke7 3. Kd3 *`;
 const short = `${start}1. e4 *`;

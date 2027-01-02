@@ -3,8 +3,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { bottomColor, evalBar, expectWhiteShare, openCard, settledBar, showBack, turnEngineOn, winChance } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const card = (moves: string) => `[FEN "4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1"]\n[SetUp "1"]\n\n${moves}`;
 const engine = [{ score: 'cp 300', pv: 'e2e4 e7e5' }];
 

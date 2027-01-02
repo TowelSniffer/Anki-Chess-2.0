@@ -2,8 +2,6 @@ import { test, expect } from '@playwright/test';
 import { scorePuzzle } from '$features/chessJs/puzzleScore';
 import { Playback } from '$features/chessJs/playback';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const flawless = { solved: true, mistakes: 0, mistakesOnMove: 0, outOfTime: false };
 const forgiving = { handicap: 1, strictScoring: false, timer: 0 };
 const strict = { ...forgiving, strictScoring: true };

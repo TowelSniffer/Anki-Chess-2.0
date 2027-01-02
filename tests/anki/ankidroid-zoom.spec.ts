@@ -1,8 +1,6 @@
 // tests/ankidroid-zoom.spec.ts
 import { test, expect, type Page } from '@playwright/test';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'AnkiDroid renders cards in a Chromium WebView');
-
 // AnkiDroid 2.25.1+ scales cards with CSS zoom: `html { zoom: <system font scale> }` in the page
 // head and `body.style.zoom = <Card zoom>`. Values as on a device with a larger font and Card zoom 120%.
 const fontScale = '1.15';

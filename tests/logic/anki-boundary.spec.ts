@@ -2,8 +2,6 @@ import { test, expect } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const root = join(import.meta.dirname, '../..');
 
 // The stand-in for a card's settings on the dev server has to be put where Anki puts them

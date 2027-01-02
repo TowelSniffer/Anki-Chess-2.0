@@ -2,8 +2,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openCard, pieces, play, showBack, showCard, store } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const setUp = (fen: string) => `[FEN "${fen}"]\n[SetUp "1"]\n\n`;
 const pgn = `${setUp('4k3/8/8/8/8/8/4P3/4K3 w - - 0 1')}1. e4 Kd7 2. Kf2 *`;
 const other = `${setUp('6k1/8/8/8/8/8/P7/K7 w - - 0 1')}1. a4 Kf7 *`;

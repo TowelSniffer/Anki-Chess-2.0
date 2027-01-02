@@ -11,8 +11,6 @@ import {
   type CardOptions,
 } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const PGN = '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *';
 const ENGINE_CARD = '[EngineCard "true"]\n\n*';
 

@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { REQUIRED_BRIDGE_VERSION } from '../../src/anki/addon';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 test('a new engine is selected, so browsing sets its path and not the last one', async ({ page }) => {
   await page.route('/', async (route) => {
     const body = await (await route.fetch()).text();

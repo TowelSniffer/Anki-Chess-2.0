@@ -9,6 +9,12 @@ import { defineConfig, devices } from '@playwright/test';
 // dotenv.config({ path: path.resolve(__dirname, '.env') });
 
 /**
+ * The tests that run in every browser. The rest only need Chromium: they are about what the
+ * template does, not how a browser draws it. Add a file here when Safari or Firefox could differ.
+ */
+const everyBrowser = '**/board-geometry.spec.ts';
+
+/**
  * See https://playwright.dev/docs/test-configuration.
  */
 export default defineConfig({
@@ -19,8 +25,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
+  /* One for each processor core. More than that is no faster. */
+  workers: '100%',
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: 'html',
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
@@ -41,15 +47,18 @@ export default defineConfig({
     {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
+      testMatch: everyBrowser,
     },
 
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
+      testMatch: everyBrowser,
     },
     {
       name: 'Mobile Safari',
       use: { ...devices['iPhone 13'], hasTouch: true },
+      testMatch: everyBrowser,
     },
 
     /* Test against mobile viewports. */

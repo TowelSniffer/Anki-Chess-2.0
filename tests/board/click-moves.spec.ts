@@ -2,8 +2,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { clickSquare, openCard, play, store, turnEngineOn } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 const setUp = (fen: string) => `[FEN "${fen}"]\n[SetUp "1"]\n\n`;
 // Both knights and the king can go to d2
 const knights = setUp('4k3/8/8/8/8/5N2/8/1N2K2R w K - 0 1');

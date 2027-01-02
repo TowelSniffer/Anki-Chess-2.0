@@ -2,8 +2,6 @@
 import { test, expect } from '@playwright/test';
 import { openCard, play, store } from '../support/card';
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
-
 test('navigates back multiple moves when clicking first move', async ({ page }) => {
   // Load app with a specific PGN
   await page.addInitScript(() => {
