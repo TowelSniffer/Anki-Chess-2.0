@@ -1,0 +1,75 @@
+import { expect } from '@playwright/test';
+import { drawnEngineArrows, openReviewer, test } from './support/anki';
+
+test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
+
+const WHITE = '1. e4 e5 2. Nf3 Nc6 *';
+const BLACK = '[SetUp "1"]\n[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]\n\n1... e5 2. Nf3 *';
+
+const engineOn = async (page: import('@playwright/test').Page) => {
+  await page.locator('button[title^="Turn Engine On"]').click();
+  await expect.poll(() => drawnEngineArrows(page)).toBeGreaterThan(0);
+};
+const facing = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => (document.querySelector('#board.orientation-black, #board .orientation-black') ? 'black' : 'white'));
+
+for (const [name, first, second] of [
+  ['the same way round', WHITE, WHITE],
+  ['the other way round', WHITE, BLACK],
+  ['the other way round again', BLACK, WHITE],
+])
+  test(`engine arrows do not follow to a card ${name}`, async ({ page, bundle }) => {
+    const anki = await openReviewer(page, bundle);
+    await anki.question(first);
+    await anki.answer(first);
+    await expect.poll(() => facing(page)).toBe(first === WHITE ? 'white' : 'black');
+    await engineOn(page);
+
+    await anki.question(second);
+    await expect.poll(() => facing(page)).toBe(second === WHITE ? 'white' : 'black');
+    await page.waitForTimeout(300);
+    expect(await drawnEngineArrows(page)).toBe(0);
+
+    // Undo the review, analyse the first card again, and go on
+    await anki.question(first);
+    await anki.answer(first);
+    await engineOn(page);
+    await anki.question(second);
+    await page.waitForTimeout(300);
+    expect(await drawnEngineArrows(page)).toBe(0);
+
+    await anki.answer(second);
+    await page.waitForTimeout(300);
+    expect(await drawnEngineArrows(page)).toBe(0);
+  });
+
+test('another note type closes the app, though a later run of the script does it', async ({ page, bundle }) => {
+  const anki = await openReviewer(page, bundle);
+  await anki.question(WHITE);
+  await anki.answer(WHITE);
+  await engineOn(page);
+  await page.evaluate(() => ((window as any).engineLog.length = 0));
+  await anki.otherNote();
+  await expect(page.locator('#chessRs-persistent-root')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).engineLog)).toContain('stop');
+  // Removed when the app is unmounted
+  expect(await page.evaluate(() => typeof (window as any).updateChessMode)).toBe('undefined');
+
+  await anki.question(WHITE);
+  await expect(page.locator('#board piece').first()).toBeVisible();
+});
+
+test('after a reload, a native engine still busy with the last card starts afresh', async ({ page, bundle }) => {
+  const anki = await openReviewer(page, bundle, { native: true, config: { addonEngineIndex: 0 } });
+  await anki.question(WHITE);
+  await anki.answer(WHITE);
+  await page.waitForTimeout(100); // the add-on's handshake
+  await engineOn(page);
+
+  await page.reload();
+  await anki.question(BLACK);
+  await anki.answer(BLACK);
+  await page.waitForTimeout(100);
+  await engineOn(page);
+  await expect(page.locator('.engine-container .line .moves').first()).toHaveText(/Na6/);
+});
