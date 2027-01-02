@@ -1,7 +1,6 @@
 import { editedNote, isEditorPage } from '$anki/pageData';
 import type { Color as CgColor, Key } from '@lichess-org/chessground/types';
 import type { Api } from '@lichess-org/chessground/api';
-import type { DragCurrent } from '@lichess-org/chessground/drag';
 import type { Square, Move, Color } from 'chess.js';
 import type {
   CustomPgnGame,
@@ -34,20 +33,16 @@ import { playOpponentMove, startAiGame } from '$features/chessJs/puzzleLogic';
 import { scorePuzzle } from '$features/chessJs/puzzleScore';
 import { showViewer } from '$anki/actions';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
-import { updateBoard } from '$features/board/boardAnimation';
+import { BoardPieces } from '$features/board/boardPieces';
 import { enginePositionProblem, illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
 import { openingAt } from '$features/chessJs/openings';
 import { BoardEditor } from '$stores/boardEditor.svelte';
 import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
 import { blunderNags } from '$features/pgn/nags';
 import { getSystemShapes, parseCal, parseCsl, type PgnShapes } from '$features/board/arrows';
-import { playSound } from '$features/audio/audio';
+import { moveAudio, playSound } from '$features/audio/audio';
 import { parsePGN, classifyMove, getPgnTagValue, isFen, setPgnTag } from '$features/pgn/pgnParsing';
-import {
-  setTrackedTimeout,
-  clearTrackedTimeout,
-  destroyTimeouts,
-} from '$utils/toolkit/whiteElephantDraw';
+import { setTrackedTimeout, destroyTimeouts } from '$utils/toolkit/whiteElephantDraw';
 
 export class GameStore {
   /*
@@ -60,13 +55,16 @@ export class GameStore {
 
   // --- Trackers ---
   lastSelected: Key | undefined = undefined;
-  cgDrag: DragCurrent | undefined = undefined;
   // Square selected on pointer down, logged synchronously in ChessgroundBoard.svelte
   cgSelected: Key | undefined = undefined;
-  animationTimeout: number | null = null;
 
   // --- Board State ---
   cg?: Api;
+  /** Moves the pieces. To show the open position, use snapBoard and slideBoard. */
+  pieces = new BoardPieces(
+    () => this.cg,
+    () => this.getUserConfig.animationTime,
+  );
   /** Moves playing themselves on a puzzle. The user can't move meanwhile, and the clock waits. */
   playback = new Playback(() => this.timerStore.resume());
 
@@ -115,8 +113,6 @@ export class GameStore {
   #chapterOrientations = new Map<string, CgColor>();
   #viewOnly = $state(false);
   #trackedPathKey: string | undefined;
-  /** Set when the tree changed under the board: the next board update redraws from the FEN */
-  #snapBoard = false;
   #moveMap = new SvelteMap<string, CustomPgnMove>();
   #getPgn: () => string;
   #getBoardMode: () => BoardModes;
@@ -227,7 +223,7 @@ export class GameStore {
         } else {
           // The same game goes on, on the back side. The front may have been left half way
           // through a wrong move.
-          this.customAnimation({ preFen: this.fen, animate: false });
+          this.snapBoard();
           this.#trackedPathKey = this.currentPathKey;
         }
       } else if (chapterIdxChanged) {
@@ -242,14 +238,9 @@ export class GameStore {
       if (!this.cg) return;
       const path = this.currentPathKey;
       if (path === this.#trackedPathKey) return;
-      if (this.#snapBoard) {
-        // The tracked move is gone (deleted), so updateBoard can't work out a move animation
-        // from it: it would mistake a jump to the first move or the root for a normal step.
-        this.#snapBoard = false;
-        this.customAnimation({ preFen: this.fen, animate: false });
-      } else {
-        updateBoard(this);
-      }
+      const change = this.pieces.follow(this.fen, this.currentMove);
+      if (change === 'forward') moveAudio(this.currentMove!);
+      else if (change !== 'same') playSound('move');
       this.#trackedPathKey = path;
 
       const newMove = this.currentMove;
@@ -366,12 +357,6 @@ export class GameStore {
   // caches the Map lookup
   get currentMove() {
     return this.#moveMap.get(this.currentPathKey) || null;
-  }
-
-  get trackedMove() {
-    // We track moves for undo logic
-    const path = this.#trackedPathKey;
-    return path ? this.#moveMap.get(path) : null;
   }
 
   get correctNextMoves(): Square[] {
@@ -626,7 +611,7 @@ export class GameStore {
     this.boardEditor = null;
     if (apply && fen !== this.startFen) this.#setStartFen(fen);
 
-    this.customAnimation({ preFen: this.fen, animate: false });
+    this.snapBoard();
     if (this.engineStore.enabled && this.canAnalyse) {
       this.engineStore.analyse({ fen: this.fen, startFen: this.startFen, uciMoves: '' });
     }
@@ -748,14 +733,13 @@ export class GameStore {
     const chapterCount = this.playlistCache.length;
     this.#insertNextChapter(pgnText);
     // The new chapter opens at its start. With the move included, go to that move so the board
-    // shows the position after it. The position is set outright, not animated, and the tracked
-    // path is cleared first: when the chapter was made from the very first move, the old and
-    // new paths are both [0], and the board update would otherwise see "no change" and leave
-    // the start position showing.
+    // shows the position after it. The tracked path is cleared first: when the chapter was made
+    // from the very first move, the old and new paths are both [0], and the move effects would
+    // otherwise see "no change".
     if (includeMove && this.playlistCache.length > chapterCount && this.rootGame.moves.length) {
-      this.#snapBoard = true;
       this.#trackedPathKey = undefined;
       this.pgnPath = [0];
+      this.snapBoard();
       this.#orientChapter();
     }
   }
@@ -1110,7 +1094,7 @@ export class GameStore {
   #runPostLoadScripts() {
     this.#orientChapter();
     // Load position with no animations
-    this.customAnimation({ preFen: this.fen, animate: false });
+    this.snapBoard();
 
     // Autorun scripts when new game instance has finished loading
     if (isPuzzleMode(this.boardMode)) {
@@ -1134,46 +1118,20 @@ export class GameStore {
     }
   }
 
-  customAnimation(animation: { preFen: string | null; animate: boolean; postFen?: string }): void {
-    /*
-     * --- Control Chessground animations ---
-     * Eg. default promotion isn't good so with this we can pass a fen with the pawn
-     * moved and animate that, then with postFen we can change the pawn to
-     * promotion choice with timeout
-     */
+  /** Puts the open position on the board at once */
+  snapBoard() {
+    this.pieces.snapTo(this.fen, this.currentMove);
+  }
 
-    if (this.animationTimeout) {
-      clearTrackedTimeout(this.animationTimeout);
-      this.animationTimeout = null;
-    }
-    if (animation.preFen) {
-      this.cg?.set({
-        fen: animation.preFen,
-        animation: {
-          enabled: animation.animate,
-          duration: this.getUserConfig.animationTime,
-        },
-      });
-      // re-enable animation
-      if (!animation.animate) {
-        this.cg?.set({
-          animation: {
-            enabled: true,
-            duration: this.getUserConfig.animationTime,
-          },
-        });
-      }
-    }
+  /** Slides the pieces to the open position */
+  slideBoard() {
+    this.pieces.slideTo(this.fen, this.currentMove);
+  }
 
-    if (animation.postFen) {
-      this.animationTimeout = setTrackedTimeout(() => {
-        const isSamePosition = this.fen === animation.postFen;
-        if (isSamePosition) {
-          this.cg?.set({ fen: animation.postFen });
-        }
-        this.animationTimeout = null;
-      }, this.getUserConfig.animationTime);
-    }
+  /** Undoes a move made on the board that isn't going to be played */
+  takeBackOnBoard() {
+    this.slideBoard();
+    this.cg?.set(this.boardConfig); // Chessground has passed the turn already
   }
 
   showHint() {
@@ -1200,7 +1158,6 @@ export class GameStore {
     this.mistakes = 0;
     this.mistakesOnMove = 0;
     this.cgSelected = undefined;
-    this.cgDrag = undefined;
     this.pendingPromotion = null;
     this.wrongMove = null;
     this.#viewOnly = false;
@@ -1322,6 +1279,7 @@ export class GameStore {
   }
 
   reset() {
+    if (this.boardMode !== 'Viewer' && this.hasPrev) playSound('move');
     this.pgnPath = [];
     if (this.boardMode !== 'Viewer') {
       this.finishedClock = null;
@@ -1353,7 +1311,7 @@ export class GameStore {
     if (!this.playback.isPlaying) return;
     this.playback.stop();
     this.wrongMove = null;
-    this.customAnimation({ preFen: this.fen, animate: false });
+    this.snapBoard();
   }
 
   // --- Scoring ---
@@ -1889,11 +1847,9 @@ export class GameStore {
         }
       }
     }
-    if (nextPath) {
-      this.pgnPath = nextPath;
-      this.#snapBoard = true;
-    }
+    if (nextPath) this.pgnPath = nextPath;
     this.#recalculateTree();
+    if (nextPath) this.snapBoard();
   }
 
   promoteVariation(path: PgnPath) {
@@ -1998,7 +1954,7 @@ export class GameStore {
   cancelPromotion() {
     this.pendingPromotion = null;
     this.timerStore.resume();
-    this.customAnimation({ preFen: this.fen, animate: true });
+    this.takeBackOnBoard();
   }
 
   // --- Chess js ---

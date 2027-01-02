@@ -19,7 +19,6 @@ import { NULL_MOVE } from '$features/pgn/pgnParsing';
  * 2. Manual Click-to-Move handling (if needed)
  */
 function handleSelect(key: Key, store: GameStore) {
-  store.cgDrag = store.cg?.state.draggable.current;
   if (store.playback.isPlaying) return;
   // type assertion as clicked square cannot be 'a0'
   const orig = store.cgSelected; // Logged synchronously in ChessgroundBoard.svelte
@@ -89,13 +88,9 @@ function handleSelect(key: Key, store: GameStore) {
 function handleAfter(orig: Key, dest: Key, store: GameStore) {
   const from = orig as Square;
   const to = dest as Square;
-  const cgDrag = store.cgDrag;
-  store.cgDrag = undefined;
-
   // Moves are playing on the puzzle: put the piece back
   if (store.playback.isPlaying) {
-    store.customAnimation({ preFen: store.fen, animate: false });
-    store.cg?.set(store.boardConfig); // Chessground has passed the turn already
+    store.takeBackOnBoard();
     return;
   }
 
@@ -103,11 +98,6 @@ function handleAfter(orig: Key, dest: Key, store: GameStore) {
   if (promoteCheck) {
     store.setPendingPromotion(from, to);
     return;
-  }
-
-  if (!cgDrag) {
-    // click to move
-    store.customAnimation({ preFen: store.fen, animate: false });
   }
 
   const moveCheck = from && to && getLegalMove({ from: from as Square, to: to }, store.fen);

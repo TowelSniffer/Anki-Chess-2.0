@@ -180,10 +180,10 @@ function playWrongMove(store: GameStore, move: Move): void {
 
   playSound('error');
   store.wrongMove = { from: move.from, to: move.to };
-  store.customAnimation({ preFen: move.after, animate: true });
+  store.pieces.slideTo(move.after);
 
   store.playback.next(store.aiDelayTime, () => {
-    store.customAnimation({ preFen: move.before, animate: true });
+    store.slideBoard();
     if (isFailed) {
       store.wrongMove = null;
       store.playback.next(store.aiDelayTime, () => playAnswer(store));

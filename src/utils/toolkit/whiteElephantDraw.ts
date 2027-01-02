@@ -13,12 +13,6 @@ export function setTrackedTimeout(
   return id; // Return the ID so we can target it specifically
 }
 
-export function clearTrackedTimeout(id: ReturnType<typeof setTimeout> | null) {
-  if (!id) return;
-  clearTimeout(id);
-  activeTimeouts.delete(id); // Remove it from the cleanup Set
-}
-
 export function destroyTimeouts() {
   activeTimeouts.forEach(clearTimeout);
   activeTimeouts.clear();
