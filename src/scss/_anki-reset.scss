@@ -1,0 +1,30 @@
+/*
+ * ANKI RESET
+ * Anki loads its own stylesheets (webview.css, reviewer.css) into the page the card runs in.
+ * They style bare tags, so every <button> gets Anki's background, border, padding, margin and
+ * hover effect, and every <input> and <select> the browser's.
+ *
+ * Start any button or field from `@include anki-reset;` and style it from there. The mixins in
+ * _controls.scss already do.
+ *
+ * It has to be included per element. One reset for the whole app can't work: strong enough to
+ * beat Anki's `button:hover` and `button[disabled]:hover`, it would beat our own styles too.
+ */
+@use 'tokens' as *;
+
+/* Must come first in the rule: it also clears anything set above it */
+@mixin anki-reset {
+  all: unset;
+}
+
+/*
+ * Anki's `button[disabled]:hover` is more specific than a component's class, so it outranks
+ * anki-reset and recolours the background and bottom border of disabled buttons (the hover fill
+ * showed 1px below the button). For buttons with a border: pins both.
+ */
+@mixin anki-disabled-hover-fix($background: var(--surface-primary)) {
+  &:disabled:hover {
+    background-color: $background;
+    border: var(--border-thin);
+  }
+}

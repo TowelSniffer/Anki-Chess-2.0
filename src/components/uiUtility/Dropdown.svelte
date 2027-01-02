@@ -384,7 +384,7 @@
 
 <style lang="scss">
   button {
-    all: unset;
+    @include anki-reset;
   }
 
   /* --- Trigger --- */
@@ -402,13 +402,13 @@
     }
 
     .trigger-icon {
-      font-size: 1.5rem;
+      font-size: $font-icon-lg;
       @include flex-center;
     }
 
     /* Keep the text crisp and on one line */
     .trigger-label {
-      font-size: 0.95rem;
+      font-size: $font-text;
       font-weight: 500;
       white-space: nowrap;
     }
@@ -472,11 +472,8 @@
     position: fixed;
     z-index: 9999;
     min-width: 200px;
-    background-color: var(--surface-primary, #fff);
-    color: var(--text-primary, #333);
-    border: 2px solid var(--surface-hover, #ccc);
-    border-radius: 6px;
-    padding: 0.3rem 0;
+    @include menu-surface;
+    color: var(--text-primary);
     animation: fade-in 0.1s ease-out;
   }
 
@@ -514,7 +511,7 @@
   }
 
   .menu-list {
-    all: unset;
+    @include anki-reset;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -533,7 +530,7 @@
     align-items: center;
     gap: 0.3rem;
     padding: 0.4rem 0.6rem;
-    font-size: 0.85rem;
+    font-size: $font-ui;
     cursor: pointer;
     &:hover:not(.disabled) {
       color: var(--surface-primary, #fff);
@@ -562,15 +559,13 @@
       color: #2e7d32;
     }
     .icon {
-      font-size: 1.1rem;
+      font-size: $font-icon-sm;
     }
   }
 
   /* --- Controls (Toggle/Number/Select wrappers) --- */
   .control-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    @include justify-space-between;
     padding: 0.4rem 0.6rem;
     gap: 0.3rem;
     &.select-container {
@@ -589,7 +584,7 @@
     .label-content {
       display: flex;
       align-items: center;
-      font-size: 0.85rem;
+      font-size: $font-ui;
       gap: 0.3rem;
 
       .text-container {
@@ -603,7 +598,7 @@
       }
 
       .shortcut {
-        font-size: 0.7rem;
+        font-size: $font-tiny;
         opacity: 0.6;
         white-space: nowrap;
       }
@@ -619,7 +614,7 @@
   }
 
   .tooltip-text {
-    font-size: 0.75rem;
+    font-size: $font-caption;
     color: var(--surface-secondary, #666);
     background: var(--text-primary, #333);
     padding: 4px;
@@ -635,7 +630,7 @@
   }
 
   .info-hint {
-    font-size: 0.9rem;
+    font-size: $font-ui-lg;
     opacity: 0.5;
   }
 

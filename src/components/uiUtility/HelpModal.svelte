@@ -210,13 +210,7 @@
 
 <style lang="scss">
   .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.6);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 99999;
+    @include modal-backdrop(99999);
 
     /* Override the layout in standalone mode */
     &.standalone {
@@ -234,13 +228,10 @@
   }
 
   .modal-container {
-    background: var(--surface-primary);
-    color: var(--text-primary);
+    @include surface;
     width: 90vw;
     max-width: 800px;
     height: 80vh;
-    border-radius: var(--border-radius-global);
-    border: var(--border-thin);
     box-shadow: var(--shadow-strong);
     display: flex;
     flex-direction: column;
@@ -248,26 +239,18 @@
   }
 
   .modal-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    @include justify-space-between;
     padding: 1rem;
     border-bottom: 1px solid var(--surface-hover);
     background: var(--surface-secondary);
 
     h2 {
       margin: 0;
-      font-size: 1.2rem;
+      font-size: $font-heading-lg;
     }
 
     .close-btn {
-      all: unset;
-      cursor: pointer;
-      font-size: 1.5rem;
-      padding: 0.2rem;
-      &:hover {
-        color: var(--status-fail);
-      }
+      @include close-btn;
     }
   }
 
@@ -318,34 +301,11 @@
     }
 
     .collapse-btn {
-      all: unset;
-      box-sizing: border-box;
-      width: $help-sidebar-width;
-      padding: 0.6rem 1rem;
-      display: flex;
-      align-items: center;
-      cursor: pointer;
-      font-size: 1.5rem; /* Slightly larger for the arrow */
-      color: var(--text-primary);
-
-      &:hover {
-        background: var(--surface-hover);
-      }
-
-      /* Arrow rotation logic */
-      /* Arrow horizontal flip logic */
-      .arrow-icon {
-        display: flex;
-        transition: transform 0.3s ease-in-out;
-
-        &.flipped {
-          transform: rotateY(180deg); /* Flips it horizontally! */
-        }
-      }
+      @include collapse-btn($help-sidebar-width);
     }
 
     .tab-btn {
-      all: unset;
+      @include anki-reset;
       box-sizing: border-box;
       width: $help-sidebar-width;
       padding: 0.8rem 1rem; /* Better icon alignment */
@@ -353,7 +313,7 @@
       align-items: center;
       gap: 0.8rem;
       cursor: pointer;
-      font-size: 0.9rem;
+      font-size: $font-ui-lg;
 
       &:hover {
         background: var(--surface-hover);
@@ -374,9 +334,7 @@
 
   /* Setting Row Styling */
   .setting-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    @include justify-space-between;
     padding: 1rem 0;
     border-bottom: 1px solid var(--surface-hover);
 
@@ -390,7 +348,7 @@
       font-weight: bold;
     }
     .setting-desc {
-      font-size: 0.8rem;
+      font-size: $font-hint;
       color: var(--text-muted);
     }
   }
@@ -417,51 +375,14 @@
     }
   }
 
-  /* Reuse our switch CSS from Dropdown */
-  .switch {
-    position: relative;
-    display: inline-block;
-    width: 34px;
-    height: 18px;
-    input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
-  }
-  .slider {
-    position: absolute;
-    cursor: pointer;
-    inset: 0;
-    background-color: #ccc;
-    transition: 0.4s;
-    border-radius: 34px;
-    &:before {
-      position: absolute;
-      content: '';
-      height: 12px;
-      width: 12px;
-      left: 3px;
-      bottom: 3px;
-      background-color: white;
-      transition: 0.4s;
-      border-radius: 50%;
-    }
-  }
-  input:checked + .slider {
-    background-color: #2196f3;
-  }
-  input:checked + .slider:before {
-    transform: translateX(16px);
-  }
+  @include toggle-switch(#ccc);
 
-  /* Markdown / HTML Content Styling */
   /* Markdown / HTML Content Styling */
   .html-content,
   .modal-content {
     line-height: 1.6;
     color: var(--text-primary);
-    font-size: 0.95rem;
+    font-size: $font-text;
 
     /* Use :global() for elements injected via {@html} */
     :global(h1),

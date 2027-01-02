@@ -1,0 +1,245 @@
+/*
+ * SHARED CONTROLS
+ * The looks that several components have in common: surfaces, dialogs, menus, buttons, fields.
+ * Include one and add only what is different. Those for buttons and fields start with
+ * anki-reset, so include them first in the rule.
+ */
+@use 'tokens' as *;
+@use 'fonts' as *;
+@use 'mixins' as *;
+@use 'anki-reset' as *;
+
+/* --- SURFACES --- */
+
+/* A panel, card or field: themed background and text, thin border, rounded corners */
+@mixin surface($background: var(--surface-primary)) {
+  background: $background;
+  color: var(--text-primary);
+  border: var(--border-thin);
+  border-radius: var(--border-radius-global);
+}
+
+/* Dark layer over the whole window, with the dialog centred in it */
+@mixin modal-backdrop($z-index, $opacity: 0.6) {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, $opacity);
+  @include flex-center;
+  z-index: $z-index;
+}
+
+/* Box of a dropdown or context menu */
+@mixin menu-surface {
+  background-color: var(--surface-primary);
+  border: 2px solid var(--surface-hover);
+  border-radius: 6px;
+  padding: 0.3rem 0;
+}
+
+/* --- BUTTONS --- */
+
+/* Square button with an icon, sized with the board. Used for the toolbar and dialog buttons */
+@mixin icon-btn($size: $button-size-calc) {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+
+  @include flex-center;
+  z-index: 20;
+  flex-direction: row;
+  border-radius: var(--border-radius-global);
+  border: var(--border-thin);
+  background-color: var(--surface-primary);
+  color: var(--text-primary);
+  @include subtle-shadow;
+
+  width: $size;
+  height: $size;
+  @include x-margin(2px);
+  box-sizing: border-box;
+  transition: background 0.2s;
+
+  @include focus-ring;
+
+  // The mixin's optional parts (.active-toggle, inner spans) are :global, so a component that
+  // doesn't use them gets no "unused CSS selector" warning. The rules stay under the
+  // component's scoped button selector.
+  &:global(.active-toggle),
+  &:active {
+    background-color: var(--interactive-button-active, #e0e0e0);
+    color: var(--surface-primary);
+    @include subtle-shadow(0.7, inset);
+  }
+
+  &:hover:not(:disabled, .active-toggle) {
+    background-color: var(--interactive-button-hover);
+    @include subtle-shadow(0.7);
+  }
+
+  &:active:not(:disabled) {
+    background-color: var(--interactive-button-active);
+    @include subtle-shadow(0.7, inset);
+  }
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  @include anki-disabled-hover-fix;
+  :global(span) {
+    width: 100%;
+    height: 100%;
+  }
+  :global(span.md-small) {
+    font-size: $font-btn-icon;
+    @include flex-center;
+  }
+  :global(span.md-large) {
+    font-size: $font-btn-icon-lg;
+    @include flex-center;
+  }
+}
+
+/* Plain text button with a border */
+@mixin outline-btn {
+  @include anki-reset;
+  @include surface(var(--surface-secondary));
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    background: var(--surface-interactive-hover);
+    color: var(--surface-primary);
+  }
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+/* The X of a large dialog */
+@mixin close-btn {
+  @include anki-reset;
+  cursor: pointer;
+  font-size: $font-icon-lg;
+  padding: 0.2rem;
+
+  &:hover {
+    color: var(--status-fail);
+  }
+}
+
+/* Arrow that folds a sidebar. $width: the unfolded sidebar's, so the arrow doesn't move */
+@mixin collapse-btn($width) {
+  @include anki-reset;
+  box-sizing: border-box;
+  width: $width;
+  padding: 0.6rem 1rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-size: $font-icon-lg;
+  color: var(--text-primary);
+
+  &:hover {
+    background: var(--surface-hover);
+  }
+
+  .arrow-icon {
+    display: flex;
+    transition: transform 0.3s ease-in-out;
+
+    &.flipped {
+      transform: rotateY(180deg);
+    }
+  }
+}
+
+/* --- FIELDS --- */
+
+/* Text, date and select fields */
+@mixin text-field {
+  @include anki-reset;
+  box-sizing: border-box;
+  @include surface(var(--surface-secondary));
+  padding: 0.5rem;
+  min-width: 0;
+}
+
+/* <label> with its text above the field */
+@mixin stacked-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: $font-caption;
+  color: var(--text-muted);
+}
+
+/* On/off switch: <label class="switch"><input type="checkbox" /><span class="slider"></span></label> */
+@mixin toggle-switch($track: var(--surface-hover)) {
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 34px;
+    height: 18px;
+    input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+  }
+  .slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background-color: $track;
+    transition: 0.4s;
+    border-radius: 34px;
+    &:before {
+      position: absolute;
+      content: '';
+      height: 12px;
+      width: 12px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: 0.4s;
+      border-radius: 50%;
+    }
+  }
+  input:checked + .slider {
+    background-color: #2196f3;
+  }
+  input:checked + .slider:before {
+    transform: translateX(16px);
+  }
+}
+
+/* Name, description and control of one setting. Goes inside .setting-row */
+@mixin setting-row-parts {
+  .setting-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .setting-label {
+    font-weight: 600;
+    font-size: $font-text-lg;
+  }
+
+  .setting-desc {
+    font-size: $font-ui;
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  .setting-control {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 120px;
+  }
+}

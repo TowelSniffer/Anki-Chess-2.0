@@ -39,11 +39,7 @@
 
 <style lang="scss">
   .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
-    z-index: 10000;
-    @include flex-center;
+    @include modal-backdrop(10000, 0.5);
   }
 
   .chapter-popup {

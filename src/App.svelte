@@ -91,7 +91,7 @@
     return () => document.documentElement.classList.remove('player-bars');
   });
 
-  // Max Board Size setting: read by the board size formulas in _globals.scss
+  // Max Board Size setting: read by the board size formulas in _tokens.scss
   $effect(() => {
     const size = Math.max(300, Number(userConfig.opts.maxBoardSize) || 1000);
     document.documentElement.style.setProperty('--board-max-size', `${size}px`);
@@ -129,15 +129,9 @@
 
 {#if showTemplateConfig}
   <!-- Dark backdrop to dim the rest of the app -->
-  <div
-    style="position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; z-index: 999999;"
-    class="tappable"
-  >
+  <div class="settings-backdrop tappable">
     <!-- 800x600 Modal Container (Matches Python QDialog) -->
-    <div
-      style="width: 800px; height: 600px; max-width: 95vw; max-height: 95vh; background: var(--surface-primary); border-radius: 8px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.5);"
-      class="tappable"
-    >
+    <div class="settings-window tappable">
       <TemplateConfig onClose={clearStates} />
     </div>
   </div>
@@ -197,7 +191,22 @@
 </GameProvider>
 
 <style lang="scss">
-   #container {
+  .settings-backdrop {
+    @include modal-backdrop(999999);
+  }
+
+  .settings-window {
+    width: 800px;
+    height: 600px;
+    max-width: 95vw;
+    max-height: 95vh;
+    background: var(--surface-primary);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  }
+
+  #container {
     margin: 0;
     padding: 0px;
     gap: 4px;
@@ -221,10 +230,7 @@
       padding: 0px;
       width: $app-comment-box-width;
       box-shadow: var(--shadow-main);
-      background: var(--surface-primary);
-      color: var(--text-primary);
-      border: var(--border-thin);
-      border-radius: var(--border-radius-global);
+      @include surface;
       max-height: calc(var(--board-size) + $player-bar * 2);
       max-width: min(calc(var(--board-size) * 0.65), 500px);
       margin-top: 1px;
@@ -256,6 +262,7 @@
       }
 
       #pgnViewer {
+        font-size: $font-moves;
         scroll-margin-top: 100px;
         background: var(--surface-primary);
         display: grid;
@@ -289,7 +296,7 @@
    * underneath them rather than being squeezed.
    * row-reverse + order keeps the visual order PGN | board | sidebar while making the PGN
    * viewer the last item, so it is the one that wraps. DOM/tab order is unchanged.
-   * Sizes ($editor-*) and the board-size mixins live in scss/_globals.scss.
+   * Sizes ($editor-*) and the board-size mixins live in scss/_tokens.scss.
    */
 
   @media (orientation: landscape) {

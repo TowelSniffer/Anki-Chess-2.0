@@ -542,10 +542,7 @@
 <style lang="scss">
   #editor-sidebar {
     grid-area: three;
-    background: var(--surface-primary);
-    color: var(--text-primary);
-    border: var(--border-thin);
-    border-radius: var(--border-radius-global);
+    @include surface;
     display: flex;
     flex-direction: column;
     box-shadow: var(--shadow-main);
@@ -572,7 +569,7 @@
 
     h3 {
       margin: 0;
-      font-size: 0.9rem;
+      font-size: $font-ui-lg;
       text-transform: uppercase;
       letter-spacing: 0.5px;
       color: var(--text-muted);
@@ -585,16 +582,12 @@
     background: var(--surface-primary);
 
     .header-title-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+      @include justify-space-between;
 
       h3 {
         margin: 0;
-        font-size: 1rem;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        font-size: $font-text-lg;
+        @include ellipsis;
         flex: 1;
         min-width: 0;
       }
@@ -658,11 +651,8 @@
     }
 
     .game-item {
-      background: var(--surface-secondary);
-      color: var(--text-primary);
-      border: var(--border-thin);
+      @include surface(var(--surface-secondary));
       padding: 0.5rem;
-      border-radius: var(--border-radius-global);
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -689,15 +679,11 @@
         overflow: hidden;
 
         .title-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
+          @include justify-space-between;
 
           .title {
             flex: 1;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            @include ellipsis;
             font-weight: 600;
             border-radius: 3px;
             padding: 0 2px;
@@ -746,13 +732,13 @@
 
       /* Follows the row's text colour, so it stays readable on hovered and active rows */
       .cloze-number {
-        font-size: 0.7rem;
+        font-size: $font-tiny;
         opacity: 0.7;
         white-space: nowrap;
       }
 
       .blank-warning {
-        font-size: 0.7rem;
+        font-size: $font-tiny;
         font-weight: 600;
         color: var(--status-inac);
 
@@ -776,13 +762,11 @@
   }
 
   .section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    @include justify-space-between;
     gap: 0.5rem;
 
     .add-section-btn {
-      all: unset;
+      @include anki-reset;
       display: flex;
       align-items: center;
       padding: 0.1rem;
@@ -795,9 +779,7 @@
         background: var(--surface-hover);
       }
 
-      &:focus-visible {
-        outline: 1px solid blue;
-      }
+      @include focus-ring;
     }
   }
 </style>

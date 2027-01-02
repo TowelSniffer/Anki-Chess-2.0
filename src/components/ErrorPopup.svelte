@@ -57,14 +57,7 @@
 
 <style lang="scss">
   .popup-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100dvh;
-    background: rgba(0, 0, 0, 0.6);
-    @include flex-center;
-    z-index: 9999; /* Ensure it sits above everything */
+    @include modal-backdrop(9999); /* above everything except the other dialogs */
   }
 
   .popup-content {
@@ -84,7 +77,7 @@
     h2 {
       margin: 0;
       color: var(--status-fail);
-      font-size: 1.2rem;
+      font-size: $font-heading-lg;
     }
 
     p {
@@ -100,7 +93,7 @@
       button {
         @include icon-btn(auto);
         padding: 0.5rem 1.5rem;
-        font-size: 1rem;
+        font-size: $font-text-lg;
         height: auto;
         margin: 0; /* Override the default icon-btn margin */
       }

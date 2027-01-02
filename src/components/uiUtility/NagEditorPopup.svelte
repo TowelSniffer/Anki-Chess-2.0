@@ -124,14 +124,7 @@
 
 <style lang="scss">
   .popup-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100dvh;
-    background: rgba(0, 0, 0, 0.6);
-    @include flex-center;
-    z-index: 10000;
+    @include modal-backdrop(10000);
   }
 
   .popup-content {
@@ -149,19 +142,17 @@
   }
 
   .popup-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    @include justify-space-between;
     padding: 0.7rem;
     border-bottom: var(--border-thin);
 
     h2 {
       margin: 0;
-      font-size: 1.1rem;
+      font-size: $font-heading;
     }
 
     .close-btn {
-      all: unset; /* Strips default anki styling */
+      @include anki-reset;
       background: none;
       border: none;
       cursor: pointer;
@@ -179,11 +170,11 @@
     gap: 0.25rem;
 
     .tab-btn {
-      all: unset; /* Strips default anki styling */
+      @include anki-reset;
       background: none;
       border: none;
       padding: 0.6rem 1rem;
-      font-size: 0.85rem;
+      font-size: $font-ui;
       cursor: pointer;
       color: var(--text-muted);
       border-bottom: 2px solid transparent;
@@ -206,15 +197,13 @@
     gap: 0.5rem;
 
     .nag-card {
-      all: unset; /* Strips default anki styling */
+      @include anki-reset;
       background: var(--surface-primary);
       border: 1px solid var(--text-primary);
       border-radius: 4px;
       padding: 0.5rem;
-      display: flex;
+      @include flex-center;
       flex-direction: column;
-      align-items: center;
-      justify-content: center;
       gap: 0.35rem;
       cursor: pointer;
       text-align: center;
@@ -251,14 +240,14 @@
       }
 
       .nag-symbol {
-        font-size: 1.2rem;
+        font-size: $font-icon;
         color: var(--text-primary);
         height: 24px;
         @include flex-center;
       }
 
       .nag-label {
-        font-size: 0.75rem;
+        font-size: $font-caption;
         color: var(--text-muted);
         line-height: 1.1;
       }
@@ -276,7 +265,7 @@
     .action-btn {
       @include icon-btn(auto);
       padding: 0.5rem 1.25rem;
-      font-size: 0.85rem;
+      font-size: $font-ui;
       height: auto;
 
       &.clear-btn {

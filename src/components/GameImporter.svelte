@@ -852,21 +852,14 @@
 </div>
 
 <style lang="scss">
+  @use '$scss/_components/_importer.scss';
+
   .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 999999;
+    @include modal-backdrop(999999);
   }
 
   .modal-content {
-    background: var(--surface-primary);
-    color: var(--text-primary);
-    border: var(--border-thin);
-    border-radius: var(--border-radius-global);
+    @include surface;
     padding: 1rem;
     width: 560px;
     max-width: 90vw;
@@ -880,16 +873,14 @@
   }
 
   .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    @include justify-space-between;
 
     .close-btn {
       background: transparent;
       border: none;
       color: var(--text-primary);
       cursor: pointer;
-      font-size: 1.2rem;
+      font-size: $font-icon;
     }
   }
 
@@ -898,7 +889,7 @@
     gap: 0.25rem;
 
     button {
-      all: unset;
+      @include anki-reset;
       padding: 0.35rem 0.9rem;
       border-radius: var(--border-radius-global);
       border: var(--border-thin);
@@ -911,9 +902,7 @@
         background: var(--surface-secondary);
       }
 
-      &:focus-visible {
-        outline: 1px solid blue;
-      }
+      @include focus-ring;
     }
   }
 
@@ -921,14 +910,7 @@
   input[type='password'],
   input[type='date'],
   select {
-    all: unset;
-    box-sizing: border-box;
-    background: var(--surface-secondary);
-    color: var(--text-primary);
-    border: var(--border-thin);
-    padding: 0.5rem;
-    border-radius: var(--border-radius-global);
-    min-width: 0;
+    @include text-field;
   }
 
   select {
@@ -948,37 +930,12 @@
     }
 
     button {
-      all: unset;
-      background: var(--surface-secondary);
-      color: var(--text-primary);
-      border: var(--border-thin);
-      padding: 0.5rem 1rem;
-      border-radius: var(--border-radius-global);
-      cursor: pointer;
-      white-space: nowrap;
-
-      &:hover:not(:disabled) {
-        background: var(--surface-interactive-hover);
-        color: var(--surface-primary);
-      }
-      &:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
+      @include outline-btn;
     }
   }
 
   .link-btn {
-    all: unset;
     align-self: flex-start;
-    cursor: pointer;
-    font-size: 0.85rem;
-    color: var(--text-muted);
-    text-decoration: underline dotted;
-
-    &:hover {
-      color: var(--text-primary);
-    }
 
     &.inline {
       color: var(--text-primary);
@@ -993,31 +950,23 @@
     align-items: end;
 
     label {
-      display: flex;
-      flex-direction: column;
-      gap: 0.2rem;
-      font-size: 0.75rem;
-      color: var(--text-muted);
+      @include stacked-label;
     }
 
     input,
     select {
-      font-size: 0.85rem;
+      font-size: $font-ui;
       padding: 0.35rem 0.5rem;
     }
   }
 
   .check {
-    display: flex;
     flex-direction: row !important;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.85rem;
     color: var(--text-primary);
   }
 
   .token-help {
-    font-size: 0.85rem;
+    font-size: $font-ui;
     border: var(--border-thin);
     border-radius: var(--border-radius-global);
     padding: 0.6rem 0.8rem;
@@ -1039,7 +988,7 @@
 
     .hint {
       color: var(--text-muted);
-      font-size: 0.8rem;
+      font-size: $font-hint;
     }
 
     .ok {
@@ -1055,13 +1004,11 @@
     .game-title {
       flex: 1;
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      @include ellipsis;
     }
 
     .count {
-      font-size: 0.85rem;
+      font-size: $font-ui;
       color: var(--text-muted);
       white-space: nowrap;
     }
@@ -1096,7 +1043,7 @@
 
     .imported {
       color: var(--status-inac);
-      font-size: 0.8rem;
+      font-size: $font-hint;
       font-weight: 600;
     }
     /* The hovered row is light, where yellow can't be read */
@@ -1117,13 +1064,10 @@
     }
 
     .game-item {
-      all: unset;
+      @include anki-reset;
       box-sizing: border-box;
-      background: var(--surface-secondary);
-      color: var(--text-primary);
-      border: var(--border-thin);
+      @include surface(var(--surface-secondary));
       padding: 0.5rem;
-      border-radius: var(--border-radius-global);
       cursor: pointer;
 
       display: flex;
@@ -1141,16 +1085,6 @@
       }
     }
 
-    .empty {
-      text-align: center;
-      padding: 1rem;
-      color: var(--text-muted);
-    }
   }
 
-  .error {
-    text-align: center;
-    padding: 0.5rem;
-    color: var(--status-fail);
-  }
 </style>

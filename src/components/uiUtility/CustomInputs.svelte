@@ -262,7 +262,7 @@
 
 <style lang="scss">
   button {
-    all: unset;
+    @include anki-reset;
   }
 
   .custom-input-container {
@@ -280,19 +280,17 @@
   }
 
   .label {
-    font-size: 0.85rem;
+    font-size: $font-ui;
     font-weight: 500;
     color: var(--text-primary, #555);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    @include ellipsis;
     flex-shrink: 0;
   }
 
   /* Shared Icon wrapper */
   :global(.custom-input-container .icon) {
     @include flex-center;
-    font-size: 1.1rem;
+    font-size: $font-icon-sm;
     width: 1.5rem;
     height: 1.5rem;
     color: inherit;
@@ -300,42 +298,7 @@
   }
 
   /* --- Toggle Switch & Number Stepper --- */
-  .switch {
-    position: relative;
-    display: inline-block;
-    width: 34px;
-    height: 18px;
-    input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
-  }
-  .slider {
-    position: absolute;
-    cursor: pointer;
-    inset: 0;
-    background-color: var(--surface-hover);
-    transition: 0.4s;
-    border-radius: 34px;
-    &:before {
-      position: absolute;
-      content: '';
-      height: 12px;
-      width: 12px;
-      left: 3px;
-      bottom: 3px;
-      background-color: white;
-      transition: 0.4s;
-      border-radius: 50%;
-    }
-  }
-  input:checked + .slider {
-    background-color: #2196f3;
-  }
-  input:checked + .slider:before {
-    transform: translateX(16px);
-  }
+  @include toggle-switch;
 
   .number-stepper {
     display: flex;
@@ -347,9 +310,7 @@
     padding: 2px;
     .step-btn {
       @include unselectable;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      @include flex-center;
       border: none;
       color: var(--surface-primary, grey);
       background: var(--text-muted, #fff);
@@ -366,8 +327,8 @@
       }
     }
     .step-input {
-      all: unset;
-      font-size: 0.8rem;
+      @include anki-reset;
+      font-size: $font-hint;
       min-width: 20px;
       max-width: 40px;
       text-align: center;
@@ -393,7 +354,7 @@
     border-radius: 4px;
     background: var(--surface-secondary, #fff);
     color: inherit;
-    font-size: 0.85rem;
+    font-size: $font-ui;
 
     &:focus {
       outline: none;
@@ -417,7 +378,7 @@
 
   .sel-label {
     padding: 0.3rem 0.5rem;
-    font-size: 0.75rem;
+    font-size: $font-caption;
     font-weight: 500;
     background: var(--surface-hover, #eaeaea);
     color: var(--text-primary, #555);
@@ -453,23 +414,19 @@
   .ghost-opt {
     grid-area: 1 / 1;
     padding: 0.3rem 0.5rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    @include ellipsis;
     max-width: 100%;
   }
 
   .sel-trigger {
     grid-area: 1 / 1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    @include justify-space-between;
     width: 100%;
     height: 100%;
     padding: $input-trigger-padding;
     box-sizing: border-box;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: $font-ui;
     font-weight: 500;
     color: var(--text-primary, #222);
     gap: 0.5rem;
@@ -492,16 +449,14 @@
     }
 
     .curr-val {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      @include ellipsis;
       flex: 1;
       text-align: left;
       min-width: 0; /* CRITICAL */
     }
 
     .arrow {
-      font-size: 0.6rem;
+      font-size: $font-icon-xs;
       transition: transform 0.2s;
       flex-shrink: 0;
     }
@@ -533,7 +488,7 @@
 
   .sel-option {
     padding: 0.5rem;
-    font-size: 0.85rem;
+    font-size: $font-ui;
     cursor: pointer;
     color: var(--text-primary);
     width: 100%;
@@ -575,9 +530,7 @@
   }
 
   .opt-label {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    @include ellipsis;
     flex: 1;
     text-align: left;
     min-width: 0; /* CRITICAL: Triggers the ellipsis */

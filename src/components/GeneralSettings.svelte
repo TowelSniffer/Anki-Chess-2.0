@@ -369,13 +369,11 @@
             <div class="settings-list">
               {#if config.engines[activeEngineIdx].id_name}
                 <SettingRow label="Engine:" seperator={true}>
-                  <div
-                    style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem;"
-                  >
-                    <span style="font-weight: 600; font-size: 0.9rem;"
+                  <div class="engine-id">
+                    <span class="engine-name"
                       >{config.engines[activeEngineIdx].id_name}</span
                     >
-                    <span style="font-size: 0.75rem; color: var(--text-muted);"
+                    <span class="engine-author"
                       >By {config.engines[activeEngineIdx].author ?? 'No Author'}</span
                     >
                   </div>
@@ -416,8 +414,7 @@
                   style="margin-top: 2rem; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--surface-hover); padding-bottom: 0.8rem;"
                 >
                   <button
-                    class="secondary-btn"
-                    style="border: none; background: transparent; padding-left: 0; font-size: 1rem;"
+                    class="secondary-btn advanced-toggle"
                     onclick={() => (showAdvanced = !showAdvanced)}
                   >
                     {showAdvanced
@@ -487,17 +484,15 @@
     border: 1px solid var(--border-thin);
     padding: 0.2rem 0.3rem 0.2rem 0.6rem; /* Asymmetrical padding looks better with the icon */
     border-radius: 12px;
-    font-size: 0.85rem;
+    font-size: $font-ui;
     color: var(--text-primary);
 
     .remove-badge {
-      all: unset; /* Strips default anki styling */
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      @include anki-reset;
+      @include flex-center;
       cursor: pointer;
       color: var(--text-muted); /* Subtle grey by default */
-      font-size: 1.1rem;
+      font-size: $font-icon-sm;
       border-radius: 50%;
       padding: 0.1rem;
       transition: color 0.15s ease-in-out;
@@ -505,6 +500,22 @@
       &:hover {
         color: var(--status-fail); /* Turns red on hover, no background change! */
       }
+    }
+  }
+
+  .engine-id {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.2rem;
+
+    .engine-name {
+      font-weight: 600;
+      font-size: $font-ui-lg;
+    }
+    .engine-author {
+      font-size: $font-caption;
+      color: var(--text-muted);
     }
   }
 
@@ -537,7 +548,7 @@
     border: 1px solid var(--border-thin);
     border-radius: var(--border-radius-global);
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: $font-ui;
     font-weight: 500;
     transition: all 0.15s ease-in-out;
 
@@ -553,6 +564,19 @@
     &:disabled {
       opacity: 0.5;
       cursor: not-allowed;
+    }
+  }
+
+  /* Heading that unfolds the rest of the engine's options: no box, also not on hover */
+  .secondary-btn.advanced-toggle {
+    border: none;
+    padding-left: 0;
+    font-size: $font-text-lg;
+
+    &,
+    &:hover:not(:disabled),
+    &:active:not(:disabled) {
+      background: transparent;
     }
   }
 </style>

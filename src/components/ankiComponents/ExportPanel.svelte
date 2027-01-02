@@ -207,7 +207,7 @@
       min-width: 0;
       border: var(--border-thin);
       border-radius: 4px;
-      font-size: 0.85rem;
+      font-size: $font-ui;
       color: var(--text-muted);
     }
 
@@ -215,10 +215,8 @@
       box-sizing: border-box;
       min-width: 2.75rem;
       padding: 0.3rem 0.5rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.75rem;
+      @include flex-center;
+      font-size: $font-caption;
       font-weight: 500;
       border-right: var(--border-thin);
       white-space: nowrap;
@@ -227,9 +225,7 @@
     .locked-value {
       padding: 0.3rem 0.5rem;
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      @include ellipsis;
     }
 
     /* Same label width so the two dropdowns line up */
@@ -241,20 +237,18 @@
   }
 
   .add-btn {
-    all: unset;
+    @include anki-reset;
     grid-column: 2;
     grid-row: 1 / span 2;
     box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    @include flex-center;
     gap: 0.25rem;
     padding: 0 0.6rem;
     border: var(--border-thin);
     border-radius: 4px;
     background: var(--surface-primary);
     color: var(--text-primary);
-    font-size: 0.85rem;
+    font-size: $font-ui;
     font-weight: 600;
     cursor: pointer;
     transition:
@@ -266,20 +260,13 @@
       color: var(--surface-primary);
     }
 
-    &:focus-visible {
-      outline: 1px solid blue;
-    }
+    @include focus-ring;
 
     &:disabled {
       opacity: 0.5;
       cursor: not-allowed;
     }
 
-    /* Outrank Anki's webview.css button[disabled]:hover, which recolours the background
-       and bottom border */
-    &:disabled:hover {
-      background: var(--surface-primary);
-      border: var(--border-thin);
-    }
+    @include anki-disabled-hover-fix;
   }
 </style>

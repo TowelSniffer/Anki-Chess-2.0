@@ -561,13 +561,7 @@
   @use '$scss/_components/_settings-layout.scss';
 
   .new-model-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 99999;
+    @include modal-backdrop(99999);
   }
 
   .new-model-dialog {
@@ -586,7 +580,7 @@
 
     h3 {
       margin: 0;
-      font-size: 1.1rem;
+      font-size: $font-heading;
     }
 
     :global(.control-item) {
@@ -596,7 +590,7 @@
 
   .new-model-hint {
     margin: 0;
-    font-size: 0.8rem;
+    font-size: $font-hint;
     color: var(--text-muted);
   }
 
@@ -606,12 +600,12 @@
     gap: 0.5rem;
 
     button {
-      all: unset;
+      @include anki-reset;
       padding: 0.4rem 1rem;
       border-radius: 4px;
       border: var(--border-thin);
       cursor: pointer;
-      font-size: 0.9rem;
+      font-size: $font-ui-lg;
 
       &:hover:not(:disabled) {
         background: var(--surface-hover);
@@ -633,9 +627,7 @@
   .header-bar {
     .selectors {
       flex: 1; /* Take up all available unused space */
-      display: flex;
-      justify-content: center;
-      align-items: center;
+      @include flex-center;
       gap: 0.5rem;
       background: var(--surface-primary);
       padding: 0.2rem 0.5rem;
@@ -649,43 +641,17 @@
       color: var(--text-muted);
     }
     .close-btn {
-      all: unset;
-      cursor: pointer;
-      font-size: 1.5rem;
-      padding: 0.2rem;
-      &:hover {
-        color: var(--status-fail);
-      }
+      @include close-btn;
     }
   }
   .setting-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    @include justify-space-between;
     padding: 1.2rem 0;
 
+    @include setting-row-parts;
+
     .setting-info {
-      display: flex;
-      flex-direction: column;
-      gap: 0.3rem;
       max-width: 70%;
-    }
-
-    .setting-label {
-      font-weight: 600;
-      font-size: 1rem;
-    }
-
-    .setting-control {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      min-width: 120px;
-    }
-    .setting-desc {
-      font-size: 0.85rem;
-      color: var(--text-muted);
-      line-height: 1.4;
     }
 
     /* Hide border if followed by a separator */
@@ -734,7 +700,7 @@
   }
 
   .sidebar .tab-btn .tab-icon {
-    font-size: 1.2rem;
+    font-size: $font-icon;
     display: flex;
   }
 
@@ -774,28 +740,7 @@
       }
 
       .collapse-btn {
-        all: unset;
-        box-sizing: border-box;
-        width: 200px;
-        padding: 0.6rem 1rem;
-        display: flex;
-        align-items: center;
-        cursor: pointer;
-        font-size: 1.5rem;
-        color: var(--text-primary);
-
-        &:hover {
-          background: var(--surface-hover);
-        }
-
-        .arrow-icon {
-          display: flex;
-          transition: transform 0.3s ease-in-out;
-
-          &.flipped {
-            transform: rotateY(180deg);
-          }
-        }
+        @include collapse-btn(200px);
       }
 
       .tab-btn {

@@ -164,7 +164,7 @@
     overflow: hidden;
     white-space: nowrap;
     font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
-    font-size: clamp(11px, calc($player-bar * 0.5), 14px);
+    font-size: $font-player-bar;
     line-height: 1;
     background: var(--surface-secondary);
     color: var(--text-muted);
@@ -232,23 +232,29 @@
     }
   }
 
-  .eval {
+  /* Boxes at the right end of the bar */
+  .eval,
+  .clock {
     display: flex;
     align-items: center;
-    gap: 0.3em;
     flex-shrink: 0;
     margin-right: -0.3em;
     padding: 0.15em 0.45em;
-    box-sizing: border-box;
     border-radius: var(--border-radius-global);
     background: var(--surface-primary);
     color: var(--text-primary);
     font-weight: 600;
+    /* digits keep their width, so the clock doesn't shuffle as it counts down */
     font-variant-numeric: tabular-nums;
 
     :global(svg) {
       font-size: 1.15em;
     }
+  }
+
+  .eval {
+    gap: 0.3em;
+    box-sizing: border-box;
 
     .eval-text {
       min-width: 2.6em; /* the usual scores keep the same width */
@@ -264,22 +270,7 @@
   }
 
   .clock {
-    display: flex;
-    align-items: center;
     gap: 0.25em;
-    flex-shrink: 0;
-    margin-right: -0.3em;
-    padding: 0.15em 0.45em;
-    border-radius: var(--border-radius-global);
-    background: var(--surface-primary);
-    color: var(--text-primary);
-    font-weight: 600;
-    /* digits keep their width, so the clock doesn't shuffle as it counts down */
-    font-variant-numeric: tabular-nums;
-
-    :global(svg) {
-      font-size: 1.15em;
-    }
 
     &.low {
       color: var(--status-fail);

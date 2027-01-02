@@ -1,0 +1,84 @@
+/*
+ * LAYOUT HELPERS
+ * Small building blocks without a look of their own. Buttons, fields and dialogs are in
+ * _controls.scss.
+ */
+@use 'tokens' as *;
+
+@mixin unselectable {
+  -webkit-user-select: none; /* Safari, Chrome, Opera, iOS Safari */
+  -moz-user-select: none; /* Firefox */
+  -ms-user-select: none; /* Internet Explorer/Edge */
+  user-select: none; /* Standard syntax */
+}
+
+@mixin flex-center {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+@mixin justify-space-evenly {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+}
+
+@mixin justify-space-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@mixin board-square-size {
+  height: $board-square-calc;
+  width: $board-square-calc;
+}
+
+@mixin subtle-shadow($opacity: 0.5, $inset: '') {
+  box-shadow: #{$inset} 0 1px 3px rgba(0, 0, 0, $opacity);
+}
+
+@mixin border-shadow($color: black, $inset: '') {
+  box-shadow: #{$inset} 0px 0px 3px 1px $color;
+}
+
+@mixin y-margin($val) {
+  margin-top: $val;
+  margin-bottom: $val;
+}
+
+@mixin x-margin($val) {
+  margin-left: $val;
+  margin-right: $val;
+}
+
+/* One line of text, cut off with "..." when it doesn't fit */
+@mixin ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@mixin focus-ring {
+  &:focus-visible {
+    outline: 1px solid blue;
+  }
+}
+
+/* Columns (K, Q, R, B, N, P) and rows (white, black) of the piece theme's sprite */
+@mixin piece-sprite {
+  &.white {
+    background-position-y: 0%;
+  }
+  &.black {
+    background-position-y: 100%;
+  }
+
+  &.king   { background-position-x: 0%; }
+  &.queen  { background-position-x: 20%; }
+  &.rook   { background-position-x: 40%; }
+  &.bishop { background-position-x: 60%; }
+  &.knight { background-position-x: 80%; }
+  &.pawn   { background-position-x: 100%; }
+}

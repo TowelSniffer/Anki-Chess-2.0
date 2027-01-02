@@ -440,16 +440,11 @@
 {/if}
 
 <style lang="scss">
+  @use '$scss/_components/_importer.scss';
+
   input[type='text'],
   select {
-    all: unset;
-    box-sizing: border-box;
-    background: var(--surface-secondary);
-    color: var(--text-primary);
-    border: var(--border-thin);
-    padding: 0.5rem;
-    border-radius: var(--border-radius-global);
-    min-width: 0;
+    @include text-field;
   }
 
   select {
@@ -457,23 +452,8 @@
   }
 
   button:not(.link-btn) {
-    all: unset;
-    background: var(--surface-secondary);
-    color: var(--text-primary);
-    border: var(--border-thin);
-    padding: 0.5rem 1rem;
-    border-radius: var(--border-radius-global);
-    cursor: pointer;
-    white-space: nowrap;
+    @include outline-btn;
 
-    &:hover:not(:disabled) {
-      background: var(--surface-interactive-hover);
-      color: var(--surface-primary);
-    }
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
     &.primary {
       font-weight: 600;
     }
@@ -497,12 +477,12 @@
     select {
       max-width: 9rem;
       padding: 0.35rem 0.5rem;
-      font-size: 0.85rem;
+      font-size: $font-ui;
     }
 
     .or {
       color: var(--text-muted);
-      font-size: 0.85rem;
+      font-size: $font-ui;
     }
   }
 
@@ -513,42 +493,19 @@
     flex-wrap: wrap;
 
     label:not(.check) {
-      display: flex;
-      flex-direction: column;
-      gap: 0.2rem;
-      font-size: 0.75rem;
-      color: var(--text-muted);
+      @include stacked-label;
     }
 
     select {
-      font-size: 0.85rem;
+      font-size: $font-ui;
       padding: 0.35rem 0.5rem;
     }
   }
 
   .hint,
   .status {
-    font-size: 0.8rem;
+    font-size: $font-hint;
     color: var(--text-muted);
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.85rem;
-  }
-
-  .link-btn {
-    all: unset;
-    cursor: pointer;
-    font-size: 0.85rem;
-    color: var(--text-muted);
-    text-decoration: underline dotted;
-
-    &:hover {
-      color: var(--text-primary);
-    }
   }
 
   .bar {
@@ -558,7 +515,7 @@
 
     .count {
       flex: 1;
-      font-size: 0.85rem;
+      font-size: $font-ui;
       color: var(--text-muted);
     }
   }
@@ -600,7 +557,7 @@
 
     .themes,
     .meta {
-      font-size: 0.8rem;
+      font-size: $font-hint;
       color: var(--text-muted);
     }
 
@@ -616,15 +573,4 @@
     }
   }
 
-  .empty {
-    text-align: center;
-    padding: 1rem;
-    color: var(--text-muted);
-  }
-
-  .error {
-    text-align: center;
-    padding: 0.5rem;
-    color: var(--status-fail);
-  }
 </style>

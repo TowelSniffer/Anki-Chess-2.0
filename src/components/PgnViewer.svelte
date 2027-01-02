@@ -1048,7 +1048,7 @@
 
   .cid-badge {
     color: var(--status-pass);
-    font-size: 0.8em;
+    font-size: $font-moves-side;
     margin-left: 2px;
   }
 
@@ -1079,7 +1079,7 @@
 
   .comment {
     outline: none;
-    font-size: 0.8em;
+    font-size: $font-moves-side;
     color: var(--text-primary);
     padding: 0.2em 0.4em;
     background: var(--surface-hover);
@@ -1211,7 +1211,7 @@
     @include unselectable;
     background: var(--surface-hover);
     color: var(--text-primary);
-    font-size: 0.8em;
+    font-size: $font-moves-side;
     padding: 0.2em;
 
     span {
@@ -1303,7 +1303,7 @@
     padding: 0.3em;
     border-radius: var(--border-radius-global);
     border: var(--border-thin);
-    font-size: 0.8em;
+    font-size: $font-moves-side;
     font-style: italic;
     max-width: 200px;
     pointer-events: none; /* Prevents tooltip from blocking hover events */
@@ -1320,18 +1320,15 @@
   .context-menu {
     position: fixed;
     z-index: 9999;
-    background-color: var(--surface-primary, #fff);
-    border: 2px solid var(--surface-hover, #ccc);
-    border-radius: 6px;
-    padding: 0.3rem 0;
+    @include menu-surface;
     box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
     display: flex;
     flex-direction: column;
 
     button {
-      all: unset; /* Strips default anki styling */
+      @include anki-reset;
       padding: 0.4rem 0.6rem;
-      font-size: 0.85rem;
+      font-size: $font-ui;
       color: var(--text-primary);
       cursor: pointer;
       display: flex;

@@ -1,0 +1,43 @@
+/*
+ * FONT SIZES
+ * The one place that sets how large text is.
+ *
+ *  - Everything larger or smaller: change $font-base. The rem sizes below, and the spacing
+ *    written in rem, follow it.
+ *  - One kind of text: change its line below. It changes wherever that kind is used.
+ *
+ * Components use these names instead of writing a rem or px size. An `em` size in a component
+ * is fine: it means "relative to the text around it", so it follows the sizes here.
+ */
+
+@use 'tokens' as *;
+
+$font-base: 16px; /* 1rem */
+
+/* Text */
+$font-tiny: 0.7rem; /* keyboard shortcuts, chapter badges */
+$font-caption: 0.75rem; /* labels above or beside a field, menu tooltips */
+$font-hint: 0.8rem; /* explanations under a setting, secondary lines in lists */
+$font-ui: 0.85rem; /* the default for menus, fields and buttons */
+$font-ui-lg: 0.9rem; /* slightly larger menu entries and tabs */
+$font-text: 0.95rem; /* the help pages */
+$font-text-lg: 1rem; /* setting names, the header of the settings windows */
+$font-heading: 1.1rem; /* titles of small dialogs */
+$font-heading-lg: 1.2rem; /* titles of large dialogs */
+
+/* Move list. Relative: 1em is the card's own text size */
+$font-moves: 1em;
+$font-moves-side: 0.8em; /* comments and variations, compared to the main line */
+
+/* Icons (they are sized like text) */
+$font-icon-xs: 0.6rem;
+$font-icon-sm: 1.1rem;
+$font-icon: 1.2rem;
+$font-icon-lg: 1.5rem;
+
+/* Sized with the board instead of the text, so $font-base doesn't change them */
+$font-btn-icon: calc($button-size-calc * 0.5);
+$font-btn-icon-lg: calc($button-size-calc * 0.7);
+$font-player-bar: clamp(11px, calc($player-bar * 0.5), 14px);
+/* 9px up to a 500px board (phones), then in step with it: 18px at 1000px */
+$font-board-coords: max(9px, calc(var(--board-size, 0px) * 0.018));

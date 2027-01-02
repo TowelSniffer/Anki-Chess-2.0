@@ -1,0 +1,34 @@
+/* Rules the tabs of the import window share (GameImporter and PuzzleImportTab) */
+@use '$scss/globals' as *;
+
+.link-btn {
+  @include anki-reset;
+  cursor: pointer;
+  font-size: $font-ui;
+  color: var(--text-muted);
+  text-decoration: underline dotted;
+
+  &:hover {
+    color: var(--text-primary);
+  }
+}
+
+/* Checkbox with its text */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: $font-ui;
+}
+
+.empty {
+  text-align: center;
+  padding: 1rem;
+  color: var(--text-muted);
+}
+
+.error {
+  text-align: center;
+  padding: 0.5rem;
+  color: var(--status-fail);
+}

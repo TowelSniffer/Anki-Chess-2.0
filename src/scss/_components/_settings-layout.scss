@@ -12,18 +12,16 @@
 
 /* --- HEADER --- */
 .header-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  @include justify-space-between;
   gap: 1em; /* Ensures the middle section doesn't crash into the title/buttons */
   padding: 0.8em 1em;
   background: var(--surface-secondary);
   border-bottom: 1px solid var(--surface-hover);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
   z-index: 10;
-  font-size: 1rem;
+  font-size: $font-text-lg;
   @media (orientation: portrait) {
-    font-size: 0.8rem;
+    font-size: $font-hint;
   }
 
   // :global as not every layout using this file has these parts (avoids unused-selector warnings)
@@ -73,10 +71,8 @@
 }
 
 .icon-action {
-  all: unset;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  @include anki-reset;
+  @include flex-center;
   padding: 0.2em;
   border-radius: var(--border-radius-global);
   cursor: pointer;
@@ -116,7 +112,7 @@
   padding: 1em 0;
 
   .tab-btn {
-    all: unset;
+    @include anki-reset;
     box-sizing: border-box;
     width: 100%;
     padding: 0.8em 1.5em;

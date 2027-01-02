@@ -227,10 +227,7 @@
   .tool {
     @include unselectable;
     margin: 0;
-    border: var(--border-thin);
-    border-radius: var(--border-radius-global);
-    background: var(--surface-secondary);
-    color: var(--text-primary);
+    @include surface(var(--surface-secondary));
     cursor: pointer;
 
     &:hover:not(:disabled) {
@@ -297,14 +294,7 @@
     background-image: var(--theme-sprite);
     background-size: 600% 200%;
 
-    &.white  { background-position-y: 0%; }
-    &.black  { background-position-y: 100%; }
-    &.king   { background-position-x: 0%; }
-    &.queen  { background-position-x: 20%; }
-    &.rook   { background-position-x: 40%; }
-    &.bishop { background-position-x: 60%; }
-    &.knight { background-position-x: 80%; }
-    &.pawn   { background-position-x: 100%; }
+    @include piece-sprite;
   }
 
   .castling {
@@ -330,10 +320,7 @@
     width: 100%;
     box-sizing: border-box;
     padding: 6px;
-    border: var(--border-thin);
-    border-radius: var(--border-radius-global);
-    background: var(--surface-secondary);
-    color: var(--text-primary);
+    @include surface(var(--surface-secondary));
     font-family: monospace;
     font-size: 0.8em;
   }

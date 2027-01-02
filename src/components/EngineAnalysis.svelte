@@ -198,7 +198,7 @@
 
 <style lang="scss">
   button {
-    all: unset;
+    @include anki-reset;
     font-size: 1.8em;
     cursor: pointer;
   }
@@ -259,9 +259,7 @@
 
   .moves {
     color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    @include ellipsis;
 
     &.checkmate-msg {
       font-weight: bold;
@@ -293,9 +291,7 @@
     font-size: 0.8em;
     color: var(--text-muted, #888);
     padding-left: 0.4rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    @include ellipsis;
   }
 
   .illegal-msg {
@@ -316,21 +312,15 @@
   }
 
   .building-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.7);
-    z-index: 999999;
-    display: flex;
+    @include modal-backdrop(999999, 0.7);
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
     color: #fff;
     gap: 1rem;
     font-family: sans-serif;
   }
 
   .building-text {
-    font-size: 1.1rem;
+    font-size: $font-heading;
     font-weight: 500;
   }
 
@@ -348,7 +338,7 @@
     padding: 0.6rem 1.5rem;
     background: #d32f2f;
     color: white;
-    font-size: 0.95rem;
+    font-size: $font-text;
     font-weight: 600;
     border: none;
     border-radius: 4px;

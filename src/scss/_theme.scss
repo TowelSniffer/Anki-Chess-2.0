@@ -1,0 +1,76 @@
+/*
+ * THEME
+ * The CSS custom properties on :root, and their light theme values. This is real CSS, so it is
+ * loaded once, by app.scss, and not through _globals.scss.
+ */
+@use 'tokens' as *;
+
+/* SEMANTIC VARIABLES: what components use for colours, borders and shadows */
+:root {
+  margin: 0;
+  /* Board Themes */
+  --board-light: #f0d9b5;
+  --board-dark: #b58863;
+
+  /* shadows */
+  --shadow-main: #{$shadow-main};
+  --shadow-strong: #{$shadow-strong};
+
+  /* shadows */
+  --border-thin: #{$border-thin};
+  --border-radius-global: #{$border-radius-global};
+
+  /* Surfaces */
+  --surface-primary: #{$palette-gray-900};
+  --surface-secondary: #{$palette-gray-800};
+  --surface-interactive-hover: #{$palette-gray-84};
+  --surface-hover: #{$palette-gray-25};
+
+  /* Text */
+  --text-primary: #d7dee9;
+  --text-muted: #b8b8b8;
+
+  --color-link: #4bb6c6;
+  --color-link-hover: #a5d6a7;
+
+  /* Interaction  Game State */
+  --interactive-button-active: #{$palette-green-500};
+  --interactive-button-hover: #{$palette-green-500};
+  --status-fail: #{$palette-fail};
+  --status-pass: #{$palette-pass};
+  --status-inac: #{$palette-inac};
+  --status-perfect: #{$palette-perfect};
+
+  --white-adv: #{$palette-white-adv};
+  --black-adv: #{$palette-black-adv};
+
+  /* Board Specifics */
+  --board-border: #{$board-border};
+  --board-size: #{$board-size-calc};
+}
+
+@media (orientation: portrait) {
+  :root {
+    /* Change value for landscape */
+    --board-size: #{$board-size-calc-portrait};
+  }
+}
+
+/* THEMES */
+body.light-theme {
+  --surface-primary: #{$palette-light-900};
+  --surface-secondary: #{$palette-light-800};
+  --surface-interactive-hover: #{$palette-light-muted};
+  --surface-hover: #{$palette-light-25};
+
+  --text-primary: #{$palette-light-text};
+  --text-muted: #{$palette-light-muted};
+
+  --color-link: #1a6875;
+  --color-link-hover: #557d38;
+
+  /* Soften the shadows and borders for light mode */
+  --shadow-main: 0px 0px 3px 0px rgba(0, 0, 0, 0.2);
+  --shadow-strong: 0px 0px 3px 1px rgba(0, 0, 0, 0.3);
+  --border-thin: 1px solid #ccc;
+}

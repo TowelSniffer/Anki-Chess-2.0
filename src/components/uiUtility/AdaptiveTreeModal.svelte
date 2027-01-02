@@ -146,13 +146,7 @@
 
 <style lang="scss">
   .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 99999;
+    @include modal-backdrop(99999);
   }
 
   .modal-surface {
@@ -173,7 +167,7 @@
     border-bottom: 1px solid var(--border-thin, #444);
     h3 {
       margin: 0;
-      font-size: 1.1rem;
+      font-size: $font-heading;
       font-weight: 600;
     }
   }

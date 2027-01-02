@@ -89,11 +89,7 @@
 
 <style lang="scss">
   .modal-backdrop {
-    position: fixed;
-    top: 0; left: 0; width: 100vw; height: 100vh;
-    background: rgba(0, 0, 0, 0.5);
-    z-index: 10000;
-    @include flex-center;
+    @include modal-backdrop(10000, 0.5);
   }
 
   .modal-content {
@@ -105,6 +101,14 @@
     border: 1px solid var(--surface-hover);
 
     h3 { margin-top: 0; }
+
+    input {
+      padding: 0.4rem;
+      border: 1px solid var(--surface-hover);
+      background: var(--surface-secondary);
+      color: var(--text-primary);
+      border-radius: 4px;
+    }
   }
 
   .tag-grid {
@@ -118,13 +122,6 @@
     padding-right: 0.4rem;
 
     label { font-size: 0.9em; font-weight: bold; }
-    input {
-      padding: 0.4rem;
-      border: 1px solid var(--surface-hover);
-      background: var(--surface-secondary);
-      color: var(--text-primary);
-      border-radius: 4px;
-    }
   }
 
   .add-tag-row {
@@ -136,11 +133,6 @@
 
     input {
       flex: 1;
-      padding: 0.4rem;
-      border: 1px solid var(--surface-hover);
-      background: var(--surface-secondary);
-      color: var(--text-primary);
-      border-radius: 4px;
     }
 
     .btn-add {

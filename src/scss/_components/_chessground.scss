@@ -73,8 +73,7 @@ cg-container {
 
   coords {
     font-weight: bold;
-    /* 9px up to a 500px board (phones), then in step with it: 18px at 1000px */
-    font-size: max(9px, calc(var(--board-size, 0px) * 0.018)) !important; /* Overrides default 9px */
+    font-size: $font-board-coords !important; /* Overrides default 9px */
     opacity: 1 !important;
 
     coord {
@@ -209,13 +208,6 @@ cg-container {
       pointer-events: auto !important;
       cursor: grab;
 
-      &.white {
-        background-position-y: 0%;
-      }
-      &.black {
-        background-position-y: 100%;
-      }
-
       &.dragging {
         // Crucial: When dragging, we must disable pointer events on the piece.
         // If we don't, the piece blocks the mouse from seeing the square underneath,
@@ -233,13 +225,7 @@ cg-container {
         opacity: 0.5;
       }
 
-      /* Map the columns (K, Q, R, B, N, P) */
-      &.king   { background-position-x: 0%; }
-      &.queen  { background-position-x: 20%; }
-      &.rook   { background-position-x: 40%; }
-      &.bishop { background-position-x: 60%; }
-      &.knight { background-position-x: 80%; }
-      &.pawn   { background-position-x: 100%; }
+      @include piece-sprite;
     }
   }
 

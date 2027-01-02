@@ -132,14 +132,8 @@
   }
 
   input {
-    all: unset;
-    box-sizing: border-box;
+    @include text-field;
     width: 100%;
-    background: var(--surface-secondary);
-    color: var(--text-primary);
-    border: var(--border-thin);
-    padding: 0.5rem;
-    border-radius: var(--border-radius-global);
   }
 
   .list {
@@ -158,7 +152,7 @@
 
   .option {
     padding: 0.35rem 0.5rem;
-    font-size: 0.9rem;
+    font-size: $font-ui-lg;
     cursor: pointer;
 
     &:hover,
