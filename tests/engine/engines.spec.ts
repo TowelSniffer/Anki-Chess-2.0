@@ -200,7 +200,7 @@ for (const { kind, shown } of engines)
       await expect.poll(async () => (await engineArrows(page)).length).toBeGreaterThan(0);
       const moves = await page.evaluate(async () => {
         const { gameStore } = window as any;
-        await gameStore.analyseLine();
+        await gameStore.batch.analyseLine();
         return gameStore.rootGame.moves.map((m: any) => ({ eval: m.commentDiag?.eval, nag: [...(m.nag ?? [])] }));
       });
       const played = ['f2f3', 'f2f3 e7e5', 'f2f3 e7e5 g2g4'];

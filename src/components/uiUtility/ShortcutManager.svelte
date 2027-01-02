@@ -24,13 +24,6 @@
     isModalOpen?: boolean;
   }>();
 
-  const enginePos = $derived.by(() => {
-    return {
-      fen: gameStore.fen,
-      startFen: gameStore.startFen,
-      uciMoves: gameStore.currentMove?.historyUci || '',
-    };
-  });
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && isModalOpen) {
@@ -76,9 +69,9 @@
 
     flipBoard: { when: () => !isModalOpen, run: () => gameStore.toggleOrientation() },
 
-    engineToggle: { when: isViewer, run: () => gameStore.engineStore.toggle(enginePos) },
-    analyseLine: { when: isViewer, run: () => gameStore.analyseLine() },
-    enginePause: { when: isViewer, run: () => gameStore.engineStore.toggleAnalysis(enginePos) },
+    engineToggle: { when: isViewer, run: () => gameStore.engineStore.toggle(gameStore.enginePosition) },
+    analyseLine: { when: isViewer, run: () => gameStore.batch.analyseLine() },
+    enginePause: { when: isViewer, run: () => gameStore.engineStore.toggleAnalysis(gameStore.enginePosition) },
 
     // Review is a scratch board: changing the note happens in the PGN editor
     editCard: {

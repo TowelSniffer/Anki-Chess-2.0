@@ -190,7 +190,7 @@ test('batchMoveTime', async ({ page }) => {
   await openCard(page, { pgn: puzzle, engine: line1, config: { batchMoveTime: 0.6 } });
   await turnEngineOn(page);
   await page.waitForTimeout(200);
-  await page.evaluate(() => (window as any).gameStore.analyseLine());
+  await page.evaluate(() => (window as any).gameStore.batch.analyseLine());
   expect(await engineLog(page)).toContain('go movetime 600');
 });
 

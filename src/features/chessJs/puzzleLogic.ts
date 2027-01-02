@@ -50,14 +50,10 @@ function findMatchingPath(store: GameStore, playedMove: Move): PgnPath | null {
 
 /** The engine's move in AI mode: its reply to the user, or its opening move (see startAiGame) */
 async function playEngineMove(store: GameStore): Promise<void> {
-  const fen = store.fen;
-  const uciMoves = store.currentMove?.historyUci || '';
+  const pos = store.enginePosition;
+  const { fen } = pos;
   try {
-    const bestMoveUci = await store.engineStore.requestMove({
-      fen,
-      startFen: store.startFen,
-      uciMoves,
-    });
+    const bestMoveUci = await store.engineStore.requestMove(pos);
     // Another card, or the game was restarted, while it was thinking
     if (!bestMoveUci || store.boardMode !== 'AI' || store.fen !== fen) return;
     const aiMove = getLegalMove(bestMoveUci, fen); // Validate SAN
@@ -65,9 +61,9 @@ async function playEngineMove(store: GameStore): Promise<void> {
 
     const aiUci = aiMove.from + aiMove.to + (aiMove.promotion || '');
     const aiPos = {
+      ...pos,
       fen: aiMove.after,
-      startFen: store.startFen,
-      uciMoves: `${uciMoves ? `${uciMoves} ` : ''}${aiUci}`,
+      uciMoves: pos.uciMoves ? `${pos.uciMoves} ${aiUci}` : aiUci,
     };
     store.engineStore.requestMove(aiPos, 100); // Brief eval for engine move
     setTrackedTimeout(async () => {
@@ -84,11 +80,7 @@ async function playEngineMove(store: GameStore): Promise<void> {
 /** Starts the engine for an AI card. With Flip PGN on it has the side to move, and opens. */
 export async function startAiGame(store: GameStore): Promise<void> {
   const game = store.rootGame;
-  store.engineStore.turnOn({
-    fen: store.fen,
-    startFen: store.startFen,
-    uciMoves: store.currentMove?.historyUci || '',
-  });
+  store.engineStore.turnOn(store.enginePosition);
   await tick(); // the card is still being opened
   const isStillHere = store.boardMode === 'AI' && store.rootGame === game;
   if (isStillHere && !store.isGameOver && store.turn === store.opponentColor[0]) {

@@ -1,5 +1,6 @@
 // tests/pgn-viewer.spec.ts
 import { test, expect } from '@playwright/test';
+import { openCard, play, store } from '../support/card';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 
@@ -35,4 +36,12 @@ test('navigates back multiple moves when clicking first move', async ({ page }) 
     // Expect fen after 1.e4
     expect(fen).toContain('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -');
   }).toPass();
+});
+
+test('a move by hand that leaves no moves is stalemate', async ({ page }) => {
+  await openCard(page, { pgn: '[FEN "7k/8/6K1/8/8/8/5Q2/8 w - - 0 1"]\n[SetUp "1"]\n\n*' });
+  await play(page, 'f2', 'f7');
+  await expect.poll(() => store(page, 'pgnPath')).toEqual([0]);
+  expect(await store(page, 'isStalemate')).toBe(true);
+  expect(await store(page, 'isGameOver')).toBe(true);
 });

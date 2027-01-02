@@ -8,6 +8,12 @@ export interface EvalText {
   side: 'w' | 'b' | null; // who is better, null when level
 }
 
+/** A score from White's side (centipawns, or moves until mate) as PGN [%eval] comments write it */
+export function writeEval(score: number, isMate: boolean): string {
+  if (isMate) return `#${score}`;
+  return `${score > 0 ? '+' : ''}${(score / 100).toFixed(2)}`;
+}
+
 /** Tidies an evaluation for display: PGNs write them in several ways ("0.3", "+0.30", "#+3") */
 export function readEval(raw: string | number | null | undefined): EvalText | null {
   const value = String(raw ?? '').trim(); // the PGN parser gives plain numbers as numbers

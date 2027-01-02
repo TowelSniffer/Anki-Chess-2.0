@@ -13,7 +13,7 @@ import type {
   PuzzleScored,
 } from '$Types/ChessStructs';
 
-import type { EngineStore, AnalysisScore, EnginePosition } from './engineStore.svelte';
+import type { EngineStore, EnginePosition } from './engineStore.svelte';
 import type { TimerStore } from '$stores/timerStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
 import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, isEngineChapter, opensEngineCard, ENGINE_CARD_TAG, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
@@ -36,13 +36,15 @@ import { showViewer } from '$anki/actions';
 import { navigateNextMove, navigatePrevMove } from '$features/pgn/pgnNavigate';
 import { BoardPieces } from '$features/board/boardPieces';
 import { enginePositionProblem, illegalReason, isEnginePosition, openPosition } from '$features/chessJs/positions';
+import { BatchAnalysis } from '$features/engine/batchAnalysis.svelte';
+import { saveEvals } from '$features/engine/moveEvals';
 import { openingAt } from '$features/chessJs/openings';
 import { BoardEditor } from '$stores/boardEditor.svelte';
 import { getTurnFromFen, toDests } from '$features/chessJs/chessFunctions';
 import { blunderNags } from '$features/pgn/nags';
 import { getSystemShapes, parseCal, parseCsl, type PgnShapes } from '$features/board/arrows';
 import { moveAudio, playSound } from '$features/audio/audio';
-import { parsePGN, classifyMove, getPgnTagValue, isFen, setPgnTag } from '$features/pgn/pgnParsing';
+import { parsePGN, getPgnTagValue, isFen, setPgnTag } from '$features/pgn/pgnParsing';
 import { setTrackedTimeout, destroyTimeouts } from '$utils/toolkit/whiteElephantDraw';
 
 /** Where a card's game comes from, and how it asks to be played */
@@ -56,6 +58,9 @@ export class GameStore {
   // --- Stores ---
   engineStore: EngineStore;
   timerStore: TimerStore;
+
+  /** Analyse PGN, and building a tree */
+  batch = new BatchAnalysis(this);
 
   // --- Trackers ---
   /** Set on pointer down in ChessgroundBoard.svelte, before Chessground handles the click */
@@ -117,7 +122,6 @@ export class GameStore {
   activeContextMenu = $state<{ path: PgnPath; x: number; y: number } | null>(null);
 
   // --- Private State ---
-  #abortTreeBuild = false;
   #orientationOverride = $state(false);
   // PGN editor only: the side the open chapter is shown from. A chapter first opens facing
   // the side to move at the position it opens on; after that it keeps whatever it was last
@@ -187,16 +191,7 @@ export class GameStore {
       const logPgnPath = this.boardMode !== 'Viewer' && this.getUserConfig.storePgnPath;
       logPgnPath && this.#storage.set('chess_pgnPath', `${newMove?.pgnPath}`);
 
-      if (this.boardMode === 'Viewer') {
-        if (this.engineStore.enabled) {
-          const enginePos = {
-            fen: this.fen,
-            startFen: this.startFen,
-            uciMoves: this.currentMove?.historyUci ?? '',
-          };
-          this.engineStore.analyse(enginePos);
-        }
-      }
+      this.analysePosition();
 
       this.mistakesOnMove = 0;
     });
@@ -330,6 +325,7 @@ export class GameStore {
   get viewOnly() {
     if (this.boardEditor) return false;
     if (this.isEngineCard && this.isPgnEditor) return true;
+    if (this.batch.job === 'tree') return true;
     return this.isPuzzleComplete || this.isCheckmate || this.isStalemate || this.#viewOnly;
   }
 
@@ -550,9 +546,7 @@ export class GameStore {
     if (apply && fen !== this.startFen) this.#setStartFen(fen);
 
     this.snapBoard();
-    if (this.engineStore.enabled && this.canAnalyse) {
-      this.engineStore.analyse({ fen: this.fen, startFen: this.startFen, uciMoves: '' });
-    }
+    this.analysePosition();
   }
 
   #setStartFen(fen: string) {
@@ -1385,9 +1379,7 @@ export class GameStore {
 
   addMove(move: Move) {
     if (!this.rootGame || (this.isEngineCard && this.isPgnEditor)) return;
-    const chess = this.newChess(this.fen);
-    const newPath = addMoveToPgn(move, this.pgnPath, this.#moveMap, this.rootGame?.moves, chess);
-    // update local state
+    const newPath = this.#insertMove(move, this.pgnPath);
 
     if (isPuzzleMode(this.boardMode)) {
       const wrongMoveObj = this.getMoveByPath(newPath);
@@ -1399,6 +1391,21 @@ export class GameStore {
     } else {
       this.pgnPath = newPath;
     }
+  }
+
+  /** Adds a move after another without going to it. One that is there already is left as it is. */
+  addToTree(move: Move, after: PgnPath): CustomPgnMove {
+    const nextPath = after.length ? after.with(-1, (after.at(-1) as number) + 1) : [0];
+    const next = this.getMoveByPath(nextPath);
+    const known = [next, ...(next?.variations ?? []).map((line) => line[0])];
+    return (
+      known.find((m) => m?.san === move.san) ?? this.getMoveByPath(this.#insertMove(move, after))!
+    );
+  }
+
+  #insertMove(move: Move, after: PgnPath): PgnPath {
+    const chess = this.newChess(move.after);
+    return addMoveToPgn(move, after, this.#moveMap, this.rootGame!.moves, chess);
   }
 
   /**
@@ -1418,7 +1425,7 @@ export class GameStore {
     const game = $state.snapshot(this.rootGame);
     if (mirror !== 'original' && mirror !== this.#storage.mirrorState) mirrorPGN(game, 'original');
 
-    this.#injectCachedEvals(game);
+    saveEvals(game, this.startFen, this.engineStore);
     return buildPgn(game);
   }
 
@@ -1435,21 +1442,15 @@ export class GameStore {
     return buildPositionPgn(this.rootGame, fen);
   }
 
-  /**
-   * Walks forward from the current move, evaluating each position and tagging the move with a
-   * quality NAG and its evaluation. Uses the batch engine and time per move from the config,
-   * and hands back to the user's engine afterwards.
-   *
-   * Stops at the end of the line, or as soon as the user takes over: the position is changed
-   * by hand (navigation, a new move, another chapter), the engine is switched off, analysis
-   * is paused/resumed, or stopAnalyseLine is called.
-   */
-  isAnalysingLine = $state(false);
-  #analyseLineRun = 0;
+  // --- Engine ---
 
-  stopAnalyseLine() {
-    this.#analyseLineRun++;
-    this.engineStore.stop(); // Don't wait out the move being thought about
+  /** The position on the board, as the engine is given it */
+  get enginePosition(): EnginePosition {
+    return {
+      fen: this.fen,
+      startFen: this.startFen,
+      uciMoves: this.currentMove?.historyUci ?? '',
+    };
   }
 
   /** False on an illegal position, which the engine can't be given */
@@ -1457,270 +1458,9 @@ export class GameStore {
     return isEnginePosition(this.startFen) && isEnginePosition(this.fen);
   }
 
-  async analyseLine() {
-    if (this.isAnalysingLine || !this.hasNext || !this.engineStore.enabled) return;
-    if (!this.canAnalyse) return;
-
-    const run = ++this.#analyseLineRun;
-    const game = this.rootGame;
-    const pausedAtStart = this.engineStore.paused;
-    // The position this run expects to be on; only its own next() call moves it
-    let expectedPath = this.currentPathKey;
-
-    const interrupted = () =>
-      run !== this.#analyseLineRun ||
-      this.rootGame !== game ||
-      this.currentPathKey !== expectedPath ||
-      !this.engineStore.enabled ||
-      this.engineStore.paused !== pausedAtStart;
-
-    const moveTime = Math.max(0.1, Number(this.getUserConfig.batchMoveTime) || 0.4) * 1000;
-
-    // false = the user took over (or the engine failed) and the run should end
-    const think = async (pos: EnginePosition) => {
-      try {
-        await this.engineStore.requestMove(pos, moveTime);
-      } catch {
-        return false;
-      }
-      return !interrupted();
-    };
-
-    this.isAnalysingLine = true;
-    try {
-      await this.engineStore.withEngine(this.getUserConfig.batchEngineIndex, async () => {
-        if (interrupted()) return;
-
-        // A move is graded by comparing the evaluation before and after it, so the first
-        // move needs the position before it evaluated too (an engine swap clears old results)
-        const first = this.currentMove;
-        if (first && this.engineStore.getCachedWinChance(first.before) === undefined) {
-          const uciMoves = (first.historyUci || '').split(' ').slice(0, -1).join(' ');
-          if (!(await think({ fen: first.before, startFen: this.startFen, uciMoves }))) return;
-        }
-
-        while (this.hasNext) {
-          const pos = {
-            fen: this.fen,
-            startFen: this.startFen,
-            uciMoves: this.currentMove?.historyUci || '',
-          };
-          if (!(await think(pos))) return;
-
-          const move = this.currentMove;
-          if (move) {
-            // Written onto the move now: the stored analysis is cleared when the engine
-            // is swapped back
-            const evalText = this.#moveEvalText(move);
-            if (evalText) {
-              move.commentDiag ??= {};
-              move.commentDiag.eval = evalText;
-            }
-
-            const curWinChance = this.engineStore.getCachedWinChance(move.after);
-            const prevWinChance = this.engineStore.getCachedWinChance(move.before);
-            // 0 is a real chance: being mated
-            if (curWinChance !== undefined && prevWinChance !== undefined) {
-              const nag = classifyMove(prevWinChance, curWinChance);
-              if (nag && !move.nag.includes(nag)) move.nag.push(nag);
-            }
-          } else if (this.rootGame) {
-            this.rootGame.gameComment ??= {};
-            this.rootGame.gameComment.eval = this.engineStore.getCachedEval(this.startFen);
-          }
-
-          this.next();
-          expectedPath = this.currentPathKey;
-        }
-      });
-    } finally {
-      this.isAnalysingLine = false;
-      this.#resumeLiveAnalysis();
-    }
-  }
-
-  /** Points live analysis back at the position on the board (after a batch job) */
-  #resumeLiveAnalysis() {
-    if (!this.engineStore.enabled || this.boardMode !== 'Viewer') return;
-    this.engineStore.analyse({
-      fen: this.fen,
-      startFen: this.startFen,
-      uciMoves: this.currentMove?.historyUci ?? '',
-    });
-  }
-
-  /** The stored evaluation of the position after a move, as PGN eval text ("+0.35", "#-3") */
-  #moveEvalText(move: CustomPgnMove): string | undefined {
-    const bestLine = this.engineStore.getCachedAnalysis(move.after)?.lines[0];
-    if (!bestLine) return undefined;
-
-    if (bestLine.isMate) {
-      let mateScore = bestLine.scoreNormalized;
-
-      // Reconstruct the mate distance from the perspective of the move played
-      if (mateScore > 0 && move.turn === 'w') {
-        mateScore += 1;
-      } else if (mateScore < 0 && move.turn === 'b') {
-        mateScore -= 1;
-      }
-      return `#${mateScore}`;
-    }
-
-    const val = bestLine.scoreNormalized / 100;
-    return val > 0 ? `+${val.toFixed(2)}` : `${val.toFixed(2)}`;
-  }
-
-  cancelTreeBuild() {
-    this.#abortTreeBuild = true;
-    this.engineStore.stop(); // Instantly kill any ongoing engine evaluation
-  }
-
-  async buildAdaptiveTree(
-    maxDepth: number,
-    moveTime: number = 500,
-    cpMargin: number = 50,
-    heroOnly: boolean = true,
-    heroColor: Color = this.turn,
-    engineIndex: number = this.getUserConfig.batchEngineIndex,
-  ) {
-    if (!this.engineStore.enabled || !this.rootGame || !this.canAnalyse) return;
-    this.#abortTreeBuild = false;
-
-    const bgChess = this.newChess(this.fen);
-
-    const exploreNode = async (
-      currentPath: PgnPath,
-      currentDepth: number,
-      currentFen: string,
-      historyUci: string,
-    ) => {
-      if (this.#abortTreeBuild || currentDepth >= maxDepth) return;
-
-      bgChess.load(currentFen);
-      if (bgChess.isGameOver()) return;
-
-      const pos: EnginePosition = {
-        fen: currentFen,
-        startFen: this.startFen,
-        uciMoves: historyUci,
-      };
-
-      // Now holds objects containing the move and its exact evaluation
-      let validMovesData: AnalysisScore[] = [];
-
-      const noBranch = heroOnly && bgChess.turn() !== heroColor;
-
-      validMovesData = await this.engineStore.adaptiveSearch(pos, moveTime, cpMargin, noBranch);
-
-      // Unpack the object in the loop
-      for (const { uci, score, isMate } of validMovesData) {
-        if (this.#abortTreeBuild || !this.engineStore.enabled || !this.rootGame) break;
-        bgChess.load(currentFen);
-
-        const from = uci.substring(0, 2) as Square;
-        const to = uci.substring(2, 4) as Square;
-        const promotion = uci.length > 4 ? uci.substring(4, 5) : undefined;
-
-        let moveObj;
-        try {
-          moveObj = bgChess.move({ from, to, promotion });
-        } catch (e) {
-          continue;
-        }
-
-        if (!moveObj) continue;
-
-        // --- PREVENT TREE DUPLICATION ---
-        let existingPath: PgnPath | null = null;
-        let nextPathCandidate: PgnPath =
-          currentPath.length === 0 ? [0] : currentPath.with(-1, (currentPath.at(-1) as number) + 1);
-
-        const collisionMove = this.#moveMap.get(nextPathCandidate.join(','));
-
-        if (collisionMove) {
-          if (collisionMove.san === moveObj.san) {
-            existingPath = collisionMove.pgnPath;
-          } else if (collisionMove.variations) {
-            for (const v of collisionMove.variations) {
-              if (v[0].san === moveObj.san) {
-                existingPath = v[0].pgnPath;
-                break;
-              }
-            }
-          }
-        }
-
-        let nextPath: PgnPath;
-        if (existingPath) {
-          nextPath = existingPath;
-        } else {
-          nextPath = addMoveToPgn(
-            moveObj,
-            currentPath,
-            this.#moveMap,
-            this.rootGame!.moves,
-            bgChess,
-          );
-        }
-
-        // Manually stamp the evaluation onto the move node
-        const addedMove = this.#moveMap.get(nextPath.join(','));
-        if (addedMove) {
-          addedMove.commentDiag ??= {};
-          if (isMate) {
-            addedMove.commentDiag.eval = `#${score}`;
-          } else {
-            const val = score / 100;
-            addedMove.commentDiag.eval = val > 0 ? `+${val.toFixed(2)}` : `${val.toFixed(2)}`;
-          }
-        }
-
-        const nextHistoryUci = historyUci ? `${historyUci} ${uci}` : uci;
-        await exploreNode(nextPath, currentDepth + 1, bgChess.fen(), nextHistoryUci);
-      }
-    };
-
-    this.timerStore.pause();
-    this.#viewOnly = true;
-
-    try {
-      // Runs on the chosen engine, then hands back to the user's own engine
-      await this.engineStore.withEngine(engineIndex, () =>
-        exploreNode(this.pgnPath, 0, this.fen, this.currentMove?.historyUci || ''),
-      );
-    } finally {
-      this.#recalculateTree();
-      this.#viewOnly = false;
-      this.#resumeLiveAnalysis();
-    }
-  }
-
-  // Recursive helper to traverse the move tree
-  // Accepts the whole game (root call) or a variation's move list (recursive calls)
-  #injectCachedEvals(game: CustomPgnGame | CustomPgnMove[]) {
-    const isGame = !Array.isArray(game);
-    if (isGame && game.tags) {
-      const rootEvalStr = this.engineStore.getCachedEval(this.startFen);
-      if (rootEvalStr) {
-        game.gameComment ??= {};
-        game.gameComment.eval = rootEvalStr;
-      }
-    }
-
-    const moves = isGame ? game.moves : game;
-    for (const move of moves) {
-      const evalText = this.#moveEvalText(move);
-      if (evalText) {
-        move.commentDiag ??= {};
-        move.commentDiag.eval = evalText;
-      }
-
-      if (move.variations) {
-        for (const variation of move.variations) {
-          this.#injectCachedEvals(variation);
-        }
-      }
-    }
+  /** Points live analysis at the position on the board, if the engine is on */
+  analysePosition() {
+    if (this.boardMode === 'Viewer') this.engineStore.analyse(this.enginePosition);
   }
 
   // --- Move Tree Manipulation ---
@@ -1745,7 +1485,8 @@ export class GameStore {
   }
 
   // Safely rebuilds the map and paths after a structural mutation
-  #recalculateTree() {
+  /** Works out again what each move holds about its place in the tree, after changing the tree */
+  recalculateTree() {
     if (!this.rootGame) return;
 
     // Strip proxies for fast traversal
@@ -1817,7 +1558,7 @@ export class GameStore {
       }
     }
     if (nextPath) this.pgnPath = nextPath;
-    this.#recalculateTree();
+    this.recalculateTree();
     if (nextPath) this.snapBoard();
   }
 
@@ -1836,7 +1577,7 @@ export class GameStore {
 
     // Swap variation up
     [vars[varListIndex - 1], vars[varListIndex]] = [vars[varListIndex], vars[varListIndex - 1]];
-    this.#recalculateTree();
+    this.recalculateTree();
   }
 
   makeMainline(path: PgnPath) {
@@ -1912,7 +1653,7 @@ export class GameStore {
     // Insert the new mainline into the tree
     container.push(...newMainlineTail);
 
-    this.#recalculateTree();
+    this.recalculateTree();
   }
 
   setPendingPromotion(from: Square, to: Square) {

@@ -194,14 +194,7 @@
     class="iconBtn"
     class:active-toggle={engineStore.enabled}
     title={shortcutTip(engineStore.enabled ? 'Turn Engine Off' : 'Turn Engine On', 'engineToggle')}
-    onclick={() => {
-      const enginePos = {
-        fen: gameStore.fen,
-        startFen: gameStore.startFen,
-        uciMoves: gameStore.currentMove?.historyUci || '',
-      };
-      engineStore.toggle(enginePos);
-    }}
+    onclick={() => engineStore.toggle(gameStore.enginePosition)}
   >
     {#if engineStore.enabled && engineStore.isStarting}
       <span class="md-small icon-spin"><IconSync /></span>

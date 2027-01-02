@@ -161,7 +161,7 @@ export function getEngineOptionsData(
       shortcut: shortcutHint('analyseLine'),
       tooltip: 'Evaluate and grade each move from here to the end of the line, using the batch engine',
       action: () => {
-        gameStore.analyseLine();
+        gameStore.batch.analyseLine();
       },
     },
   ]);
@@ -594,9 +594,14 @@ export function getDevMenuData(gameStore?: GameStore): MenuItem[] {
                 return;
               }
 
-              // Arguments: maxDepth, moveTime (ms), cpMargin
-              // Setting cpMargin to 50 will accept any move within 0.50 pawns of the best move.
-              await gameStore.buildAdaptiveTree(10, 500, 50, true);
+              await gameStore.batch.buildTree({
+                maxDepth: 10,
+                moveTime: 500,
+                margin: 50,
+                heroOnly: true,
+                heroColor: gameStore.turn,
+                engineIndex: userConfig.opts.batchEngineIndex,
+              });
             },
           },
           {

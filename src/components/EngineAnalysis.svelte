@@ -22,7 +22,6 @@
 
   const aiMode = $derived(gameStore.boardMode === 'AI');
   const turn = $derived(gameStore.turn);
-  let isBuildingTree = $state(false);
 
   const engineOptionsData = $derived(
     getEngineOptionsData(gameStore, () => (showAdaptiveModal = true)),
@@ -33,22 +32,6 @@
   /**
    *   --- Helpers ---
    */
-
-  async function executeAdaptiveTree(params: any) {
-    isBuildingTree = true;
-    try {
-      await gameStore.buildAdaptiveTree(
-        params.maxDepth,
-        params.moveTime,
-        params.cpMargin,
-        params.heroOnly,
-        params.heroColor,
-        params.engineIndex,
-      );
-    } finally {
-      isBuildingTree = false;
-    }
-  }
 
   function isWhiteAdv(fen: string, idx: number = 0) {
     const analysis = engineStore.getCachedAnalysis(fen);
@@ -98,14 +81,7 @@
         <span>
           <button
             class="iconBtn"
-            onclick={() => {
-              const enginePos = {
-                fen: gameStore.fen,
-                startFen: gameStore.startFen,
-                uciMoves: gameStore.currentMove?.historyUci || '',
-              };
-              engineStore.toggleAnalysis(enginePos);
-            }}
+            onclick={() => engineStore.toggleAnalysis(gameStore.enginePosition)}
             title={shortcutTip('Toggle Pause', 'enginePause')}
           >
             <span class="md-small">
@@ -174,17 +150,13 @@
   </div>
 {/if}
 
-{#if isBuildingTree}
+{#if gameStore.batch.job}
   <div class="building-overlay">
     <div class="spinner"></div>
-    <div class="building-text">Calculating Tree...</div>
-    <button class="stop-btn" onclick={() => gameStore.cancelTreeBuild()}>Stop Search</button>
-  </div>
-{:else if gameStore.isAnalysingLine}
-  <div class="building-overlay">
-    <div class="spinner"></div>
-    <div class="building-text">Analysing PGN...</div>
-    <button class="stop-btn" onclick={() => gameStore.stopAnalyseLine()}>Stop</button>
+    <div class="building-text">
+      {gameStore.batch.job === 'tree' ? 'Calculating Tree...' : 'Analysing PGN...'}
+    </div>
+    <button class="stop-btn" onclick={() => gameStore.batch.stop()}>Stop</button>
   </div>
 {/if}
 
@@ -193,7 +165,7 @@
   currentTurn={gameStore.turn}
   engines={engineStore.localEngines}
   onClose={() => (showAdaptiveModal = false)}
-  onRun={executeAdaptiveTree}
+  onRun={(options) => gameStore.batch.buildTree(options)}
 />
 
 <style lang="scss">

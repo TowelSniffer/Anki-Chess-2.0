@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Color } from 'chess.js';
   import CustomInputs from './CustomInputs.svelte'; // Adjust path if needed
+  import type { TreeOptions } from '$features/engine/batchAnalysis.svelte';
   import { userConfig } from '$stores/userConfig.svelte';
   import { SAME_AS_ACTIVE_ENGINE } from '$stores/engineStore.svelte';
   import { batchEngineOptions } from '$utils/configs/menu';
@@ -17,14 +18,7 @@
     /** Installed addon engines, for the engine choice */
     engines?: any[];
     onClose: () => void;
-    onRun: (params: {
-      maxDepth: number;
-      moveTime: number;
-      cpMargin: number;
-      heroOnly: boolean;
-      heroColor: Color;
-      engineIndex: number;
-    }) => void;
+    onRun: (options: TreeOptions) => void;
   } = $props();
 
   // --- Form State ---
@@ -38,7 +32,7 @@
     moveTime = Math.round((Number(userConfig.opts.batchMoveTime) || 0.5) * 1000);
     engineIndex = userConfig.opts.batchEngineIndex ?? SAME_AS_ACTIVE_ENGINE;
   });
-  let cpMargin = $state(30);
+  let margin = $state(30);
   let heroOnly = $state(true);
   // Starts as the side to move each time the dialog opens
   let heroColorSelection = $state<Color>('w');
@@ -50,7 +44,7 @@
     onRun({
       maxDepth,
       moveTime,
-      cpMargin,
+      margin,
       heroOnly,
       heroColor: heroColorSelection,
       engineIndex,
@@ -111,8 +105,8 @@
           min={0}
           max={1000}
           step={10}
-          value={cpMargin}
-          onChange={(val) => (cpMargin = val)}
+          value={margin}
+          onChange={(val) => (margin = val)}
         />
 
         <CustomInputs

@@ -141,7 +141,7 @@ test('analysing a line grades a move that walks into mate', async ({ page }) => 
     Object.defineProperty(w, 'engineLines', {
       get: () => (w.gameStore.currentPathKey === '0' ? [{ score: 'mate 3', pv: 'e7e5' }] : lines),
     });
-    return w.gameStore.analyseLine();
+    return w.gameStore.batch.analyseLine();
   });
   const move = await page.evaluate(() => {
     const { nag, commentDiag } = (window as any).gameStore.rootGame.moves[0];

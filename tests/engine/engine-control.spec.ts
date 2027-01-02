@@ -326,10 +326,12 @@ test('an engine that dies during a timed search: whoever waits for it goes on', 
   page,
 }) => {
   await openThinking(page, { config: { batchMoveTime: 0.3 } });
-  await page.evaluate(() => void (window as any).gameStore.analyseLine());
+  await page.evaluate(() => void (window as any).gameStore.batch.analyseLine());
   await expect.poll(async () => (await searches(page)).at(-1)).toBe(E4);
   await page.evaluate(() => void ((window as any).__CHESS_WORKER__.isGone = true));
-  await expect.poll(() => store(page, 'isAnalysingLine'), { timeout: 10000 }).toBe(false);
+  await expect
+    .poll(() => page.evaluate(() => !!(window as any).gameStore.batch.job), { timeout: 10000 })
+    .toBe(false);
   expect(await store(page, 'pgnPath')).toEqual([5]);
 });
 
@@ -379,8 +381,9 @@ test.describe('the next card', () => {
 });
 
 test.describe('analysing the whole line', () => {
-  const start = (page: Page) => page.evaluate(() => void (window as any).gameStore.analyseLine());
-  const isRunning = (page: Page) => store(page, 'isAnalysingLine');
+  const start = (page: Page) =>
+    page.evaluate(() => void (window as any).gameStore.batch.analyseLine());
+  const isRunning = (page: Page) => page.evaluate(() => !!(window as any).gameStore.batch.job);
 
   test('looks at every position, then at the one it ends on', async ({ page }) => {
     await openThinking(page);
@@ -396,7 +399,7 @@ test.describe('analysing the whole line', () => {
     await openThinking(page, { config: { batchMoveTime: 0.3 } }, { stopDelay: 50 });
     await start(page);
     await expect.poll(() => store(page, 'pgnPath')).toEqual([0]);
-    await page.evaluate(() => (window as any).gameStore.stopAnalyseLine());
+    await page.evaluate(() => (window as any).gameStore.batch.stop());
     await expect.poll(() => isRunning(page)).toBe(false);
     await page.waitForTimeout(600);
     expect(await store(page, 'pgnPath')).toEqual([0]);
@@ -422,10 +425,12 @@ test('cancelling a tree build ends it at once', async ({ page }) => {
   await page.evaluate(() => {
     const w = window as any;
     w.built = false;
-    w.gameStore.buildAdaptiveTree(4, 300, 900, false).then(() => (w.built = true));
+    w.gameStore.batch
+      .buildTree({ maxDepth: 4, moveTime: 300, margin: 900, heroOnly: false, engineIndex: -2 })
+      .then(() => (w.built = true));
   });
   await expect.poll(async () => (await searches(page)).length).toBeGreaterThan(1);
-  await page.evaluate(() => (window as any).gameStore.cancelTreeBuild());
+  await page.evaluate(() => (window as any).gameStore.batch.stop());
   await expect.poll(() => page.evaluate(() => (window as any).built), { timeout: 1000 }).toBe(true);
 });
 

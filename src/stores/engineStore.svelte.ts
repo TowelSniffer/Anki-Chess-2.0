@@ -1,4 +1,5 @@
-import { winChance as cpWinChance } from '$features/pgn/evalText';
+import { winChance as cpWinChance, writeEval } from '$features/pgn/evalText';
+import type { MoveScore } from '$features/engine/goodMoves';
 import { NULL_UCI } from '$features/pgn/augmentPgn';
 import type { CustomShape } from '$Types/ChessStructs';
 import type { UserConfigOpts } from '$Types/UserConfig';
@@ -14,12 +15,6 @@ import {
 import { untrack } from 'svelte';
 import { BUILT_IN_ENGINE_NAME } from '$anki/engineTransport.svelte';
 import { addonConfig } from '$anki/pageData';
-
-export interface AnalysisScore {
-  uci: string;
-  score: number;
-  isMate: boolean;
-}
 
 interface AnalysisLine {
   id: number;
@@ -187,14 +182,8 @@ export class EngineStore {
     const cached = this.engineAnalysis.get(fen);
     if (!cached || cached.lines.length === 0) return undefined;
 
-    const bestLine = cached.lines[0];
-
-    if (bestLine.isMate) {
-      return `#${bestLine.scoreNormalized}`;
-    }
-
-    const val = bestLine.scoreNormalized / 100;
-    return val > 0 ? `+${val.toFixed(2)}` : `${val.toFixed(2)}`;
+    const { scoreNormalized, isMate } = cached.lines[0];
+    return writeEval(scoreNormalized, isMate);
   }
 
   /** The engine's highest ranked move to a square, if it has looked at one */
@@ -460,192 +449,40 @@ export class EngineStore {
     });
   }
 
-  async adaptiveSearch(
+  /**
+   * Has the engine choose from some of the moves. Null when it didn't get to it.
+   * isClear: whether it can stop, with what it thinks of the move so far.
+   */
+  async findBest(
     pos: EnginePosition,
+    moves: string[],
     moveTime: number,
-    cpMargin: number,
-    noBranch: boolean = false,
-  ): Promise<AnalysisScore[]> {
-    const tempChess = new Chess(pos.fen);
+    isClear: (score: MoveScore, depth: number) => boolean,
+  ): Promise<{ uci: string; score: MoveScore } | null> {
+    const bestLine = () => {
+      const line = this.#lineBuffer.get(1);
+      return line && { depth: line.depth, score: { value: line.scoreRaw, isMate: line.isMate } };
+    };
 
-    let remainingMoves = tempChess
-      .moves({ verbose: true })
-      .map((m: any) => m.from + m.to + (m.promotion || ''));
-    const collectedMoves: AnalysisScore[] = [];
-
-    let targetMate: number | null = null;
-    let targetCp: number | null = null;
-    const turn = tempChess.turn();
-
-    const idx = noBranch ? remainingMoves.length - 1 : 0;
-    while (remainingMoves.length > idx) {
-      /** Ends the search early, once it is clear whether the move is good enough */
-      const finishWhenClear = () => {
-        const bestLine = this.#lineBuffer.get(1);
-
-        if (bestLine) {
-          const depth = bestLine.depth;
-          const score = bestLine.scoreNormalized;
-          const isMate = bestLine.isMate;
-
-          let shouldAbort = false;
-
-          if (depth >= 18) shouldAbort = true;
-
-          if (targetMate !== null && isMate) {
-            if (turn === 'w') {
-              if (targetMate > 0 && score > 0 && score <= targetMate) shouldAbort = true;
-              if (targetMate <= 0 && score <= 0 && score <= targetMate) shouldAbort = true;
-            } else {
-              if (targetMate < 0 && score < 0 && score >= targetMate) shouldAbort = true;
-              if (targetMate >= 0 && score >= 0 && score >= targetMate) shouldAbort = true;
-            }
-          }
-
-          if (depth >= 14) {
-            if (targetMate !== null) {
-              if (turn === 'w') {
-                if (targetMate > 0) {
-                  if (!isMate && score < 200) shouldAbort = true;
-                  if (isMate && score > 0 && score > targetMate) shouldAbort = true;
-                } else {
-                  if (isMate && score <= 0 && score > targetMate) shouldAbort = true;
-                }
-              } else {
-                if (targetMate < 0) {
-                  if (!isMate && score > -200) shouldAbort = true;
-                  if (isMate && score < 0 && score < targetMate) shouldAbort = true;
-                } else {
-                  if (isMate && score >= 0 && score < targetMate) shouldAbort = true;
-                }
-              }
-            } else if (targetCp !== null) {
-              if (turn === 'w' && !isMate && score < targetCp - (cpMargin + 200))
-                shouldAbort = true;
-              if (turn === 'b' && !isMate && score > targetCp + (cpMargin + 200))
-                shouldAbort = true;
-
-              if (turn === 'w' && isMate && score < 0) shouldAbort = true;
-              if (turn === 'b' && isMate && score > 0) shouldAbort = true;
-            }
-          }
-
-          if (shouldAbort) this.#session.finish();
-        }
-      };
-
-      const { move: moveFound, isInterrupted } = await this.#think(
-        pos,
-        () => {
-          this.#setPosition(pos);
-          this.#session.send('setoption name MultiPV value 1');
-          this.#session.send(`go movetime ${moveTime} searchmoves ${remainingMoves.join(' ')}`);
-          return moveTime + OVERTIME;
-        },
-        finishWhenClear,
-      );
-      if (isInterrupted) return [];
-
-      // Extract result from the raw buffer immediately, avoiding any UI sync delays
-      const bestLine = this.#lineBuffer.get(1);
-
-      if (!bestLine) break;
-
-      const score = bestLine.scoreNormalized;
-      const isMate = bestLine.isMate;
-
-      // --- 1. INITIALIZE BASELINE ---
-      if (targetMate === null && targetCp === null) {
-        if (isMate) targetMate = score;
-        else targetCp = score;
-      }
-
-      // --- 2. EVALUATE & DYNAMICALLY UPDATE BASELINE ---
-      let isValid = false;
-
-      if (targetMate !== null) {
-        if (turn === 'w') {
-          if (targetMate > 0) {
-            if (isMate && score > 0) {
-              if (score <= targetMate) isValid = true;
-              if (score < targetMate) targetMate = score;
-            }
-          } else {
-            if (isMate && score <= 0) {
-              if (score <= targetMate) isValid = true;
-              if (score < targetMate) targetMate = score;
-            }
-          }
-        } else {
-          if (targetMate < 0) {
-            if (isMate && score < 0) {
-              if (score >= targetMate) isValid = true;
-              if (score > targetMate) targetMate = score;
-            }
-          } else {
-            if (isMate && score >= 0) {
-              if (score >= targetMate) isValid = true;
-              if (score > targetMate) targetMate = score;
-            }
-          }
-        }
-      } else if (targetCp !== null) {
-        if (turn === 'w') {
-          if (isMate && score > 0) {
-            isValid = true;
-            targetMate = score;
-            targetCp = null;
-          } else if (!isMate) {
-            if (score >= targetCp - cpMargin) isValid = true;
-            if (score > targetCp) targetCp = score;
-          }
-        } else {
-          if (isMate && score < 0) {
-            isValid = true;
-            targetMate = score;
-            targetCp = null;
-          } else if (!isMate) {
-            if (score <= targetCp + cpMargin) isValid = true;
-            if (score < targetCp) targetCp = score;
-          }
-        }
-      }
-
-      if (isValid) {
-        collectedMoves.push({ uci: moveFound, score, isMate });
-        remainingMoves = remainingMoves.filter((m) => m !== moveFound);
-      } else {
-        break;
-      }
-    }
-
-    // --- CLEANUP POLLUTED CACHE ---
-    // Remove the evaluation for this FEN since the final iteration
-    // left it with the score of the worst checked move.
+    const { move, isInterrupted } = await this.#think(
+      pos,
+      () => {
+        this.#setPosition(pos);
+        this.#session.send('setoption name MultiPV value 1');
+        this.#session.send(`go movetime ${moveTime} searchmoves ${moves.join(' ')}`);
+        return moveTime + OVERTIME;
+      },
+      () => {
+        const best = bestLine();
+        if (best && isClear(best.score, best.depth)) this.#session.finish();
+      },
+    );
+    // It isn't what the engine thinks of the position: it wasn't allowed all moves
     this.engineAnalysis.delete(pos.fen);
 
-    // --- 3. POST-PROCESS FILTERING ---
-
-    const finalMoves = collectedMoves.filter((m) => {
-      const score = m.score;
-      const isMate = m.isMate;
-
-      if (targetMate !== null) {
-        if (turn === 'w') {
-          if (targetMate > 0) return isMate && score > 0 && score <= targetMate;
-          return isMate && score <= 0 && score <= targetMate;
-        } else {
-          if (targetMate < 0) return isMate && score < 0 && score >= targetMate;
-          return isMate && score >= 0 && score >= targetMate;
-        }
-      } else if (targetCp !== null) {
-        if (turn === 'w') return !isMate && score >= targetCp - cpMargin;
-        else return !isMate && score <= targetCp + cpMargin;
-      }
-      return false;
-    });
-
-    return finalMoves;
+    const best = bestLine();
+    if (isInterrupted || !best || !moves.includes(move)) return null;
+    return { uci: move, score: best.score };
   }
 
   // --- Talking to the engine ---
