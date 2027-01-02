@@ -82,7 +82,7 @@ for (const storePath of booleanStates) {
         const store = (window as any).gameStore;
         store.cg.selectSquare('e2');
         store.cg.selectSquare('e4');
-        (window as any).updateChessMode('Viewer');
+        (window as any).__ANKI_CHESS_APP__.setBoardMode('Viewer');
         return store.currentPathKey;
       });
 

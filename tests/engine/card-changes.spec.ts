@@ -15,8 +15,9 @@ test('an engine swap cut short by the next card leaves the engine off', async ({
   await page.evaluate(async () => {
     const w = window as any;
     const swap = w.gameStore.engineStore.setEngineIndex(-1);
-    w.updateChessMode('Puzzle');
-    w.updateCardKey(99);
+    w.__ANKI_CHESS_APP__.showCard({
+      rawPgn: '1. e4 e5 2. Nf3 *', boardMode: 'Puzzle', chapterIdx: 0, userText: '', isAnswerSide: false,
+    });
     await swap;
   });
   expect(await store(page, 'boardMode')).toBe('Puzzle');

@@ -95,7 +95,7 @@ test('the screen size arriving after the card has loaded', async ({ page, isMobi
 
 test('turning the card over', async ({ page, isMobile }) => {
   await open(page, 'Puzzle');
-  await page.evaluate(() => (window as any).updateChessMode('Viewer'));
+  await page.evaluate(() => (window as any).__ANKI_CHESS_APP__.setBoardMode('Viewer'));
   await expect.poll(() => pieceOffset(page)).toBeLessThan(1);
   await expectTapSelects(page, 'd2', !!isMobile);
 });

@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { drawnEngineArrows, openReviewer, test } from '../support/anki';
+import { clickSquare, drawnEngineArrows, occupied, openReviewer, test } from '../support/anki';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 
@@ -53,7 +53,7 @@ test('another note type closes the app, though a later run of the script does it
   await expect(page.locator('#chessRs-persistent-root')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).engineLog)).toContain('stop');
   // Removed when the app is unmounted
-  expect(await page.evaluate(() => typeof (window as any).updateChessMode)).toBe('undefined');
+  expect(await page.evaluate(() => typeof (window as any).__ANKI_CHESS_APP__)).toBe('undefined');
 
   await anki.question(WHITE);
   await expect(page.locator('#board piece').first()).toBeVisible();
@@ -95,4 +95,46 @@ test('the board in the help window leaves the card and its engine alone', async 
   await anki.otherNote();
   await expect(page.locator('#chessRs-persistent-root')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).engineLog)).toContain('stop');
+});
+
+test('cards of one note: each side and each chapter shows the right game', async ({ page, bundle }) => {
+  const game = (name: string, fen: string, moves: string) =>
+    `[Event "${name}"]\n[FEN "${fen}"]\n[SetUp "1"]\n\n${moves} *`;
+  const note = [
+    '[ClozeMap "1:0,2:1"]',
+    game('one', '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', '1. e4 Kd7 2. Kf2'),
+    '',
+    game('two', '6k1/8/8/8/8/8/P7/K7 w - - 0 1', '1. a4 Kf7'),
+  ].join('\n');
+  const anki = await openReviewer(page, bundle);
+
+  await anki.question(note, 1);
+  await expect.poll(() => occupied(page)).toBe('e1 e2 e8');
+  await clickSquare(page, 'e4');
+  await expect.poll(() => occupied(page)).toBe('d7 e1 e4');
+  await anki.answer(note, 1);
+  await page.waitForTimeout(300);
+  expect(await occupied(page)).toBe('d7 e1 e4'); // as it was left
+
+  await anki.question(note, 2);
+  await expect.poll(() => occupied(page)).toBe('a1 a2 g8');
+  await anki.answer(note, 2);
+  await page.waitForTimeout(300);
+  expect(await occupied(page)).toBe('a1 a2 g8');
+
+  // Undo: the first card comes back, and it is a new try
+  await anki.question(note, 1);
+  await expect.poll(() => occupied(page)).toBe('e1 e2 e8');
+  await clickSquare(page, 'e4');
+  await expect.poll(() => occupied(page)).toBe('d7 e1 e4');
+});
+
+test('an app left open by an older template is replaced', async ({ page, bundle }) => {
+  const anki = await openReviewer(page, bundle);
+  await anki.question(WHITE);
+  await expect(page.locator('#board piece').first()).toBeVisible();
+  await page.evaluate(() => delete (window as any).__ANKI_CHESS_APP__); // it had other functions
+  await anki.question(BLACK);
+  await expect.poll(() => facing(page)).toBe('black');
+  await expect(page.locator('#board')).toHaveCount(1);
 });

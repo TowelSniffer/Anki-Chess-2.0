@@ -13,7 +13,7 @@ import {
   windowMode,
   type WindowMode,
 } from './pageData';
-import { rememberCard, setChapter, showCard } from './runningApp';
+import { canReachApp, rememberTemplate, setChapter, showCard } from './runningApp';
 
 /**
  * When the app starts and stops.
@@ -59,10 +59,11 @@ function mountCard() {
 
   const card = readCard();
 
-  if (isAppOnPage()) {
+  if (isAppOnPage() && canReachApp()) {
     showCard(card);
   } else {
     // Anki can wipe the page under a running app. It would carry on unseen, engine included.
+    // Or the template was updated while an app from before was open.
     destroyApp();
     mountApp(card);
   }
@@ -96,10 +97,13 @@ function mountAddonWindow(mode: WindowMode, target: HTMLElement) {
       mount(App, {
         target,
         props: {
-          rawPgn: editorPgn() ?? '*',
-          boardMode: 'Viewer',
-          userText: '',
-          chapterIdx: editorChapter(),
+          card: {
+            rawPgn: editorPgn() ?? '*',
+            boardMode: 'Viewer',
+            userText: '',
+            chapterIdx: editorChapter(),
+            isAnswerSide: false,
+          },
           isEditor: true,
         },
       });
@@ -112,12 +116,11 @@ function mountApp(card: Card) {
   target.id = APP_ROOT_ID;
   document.body.appendChild(target);
 
-  const { rawPgn, boardMode, userText, chapterIdx, cardKey } = card;
-  const app = mount(App, { target, props: { rawPgn, boardMode, userText, chapterIdx, cardKey } });
+  const app = mount(App, { target, props: { card } });
   // Only the copy of Svelte that mounted the app can unmount it: in the copy a later card
   // loads, unmount() does nothing. So this copy's goes on window.
   window.__ANKI_CHESS_UNMOUNT__ = () => unmount(app);
-  rememberCard(card);
+  rememberTemplate();
 }
 
 /**

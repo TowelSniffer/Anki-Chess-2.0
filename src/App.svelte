@@ -14,20 +14,15 @@
   import EditorSidebar from '$components/EditorSidebar.svelte';
   import { BOARD_THEMES } from '$features/board/themeData';
 
+  import type { Card } from '$anki/card';
+  import type { GameStore } from '$stores/gameStore.svelte';
   import eruda from 'eruda';
   import { setContext } from 'svelte';
   import { exposeApp } from '$anki/runningApp';
   import { RenderScan } from 'svelte-render-scan';
   import { userConfig } from '$stores/userConfig.svelte';
 
-  let {
-    rawPgn: initialRawPgn,
-    boardMode: initialBoardMode,
-    userText: initialUserText,
-    chapterIdx: initialChapterIdx = 0,
-    cardKey: initialCardKey = 0,
-    isEditor = false,
-  } = $props();
+  let { card, isEditor = false }: { card: Card; isEditor?: boolean } = $props();
 
   // Card creation window shows the chapter sidebar inline; review gets a popup instead.
   // In dev, add ?review to the URL to preview the review layout.
@@ -36,49 +31,38 @@
     isEditor || (import.meta.env.DEV && !new URLSearchParams(location.search).has('review'));
   setContext('IS_EDITOR_WINDOW', isEditorWindow);
 
+  /** Holds the card that is open. Later cards go straight to it. */
+  let gameStore = $state.raw<GameStore>();
   // svelte-ignore state_referenced_locally
-  let boardMode = $state(initialBoardMode);
-  // svelte-ignore state_referenced_locally
-  let userText = $state(initialUserText);
-  // svelte-ignore state_referenced_locally
-  let rawPgn = $state(initialRawPgn);
-  // svelte-ignore state_referenced_locally
-  let chapterIdx = $state(initialChapterIdx);
-  // Changes for each new card shown in review (see anki/card.ts)
-  // svelte-ignore state_referenced_locally
-  let cardKey = $state(initialCardKey);
+  let userText = $state(card.userText);
+  const isViewer = $derived((gameStore ?? card).boardMode === 'Viewer');
 
   if (userConfig.opts.webInspector) eruda.init();
 
   let isHelpOpen = $state(false);
   let showTemplateConfig = $state(false);
 
-  const showInlineSidebar = $derived(isEditorWindow && boardMode === 'Viewer');
+  const showInlineSidebar = $derived(isEditorWindow && isViewer);
 
   let themeColors = $derived(BOARD_THEMES[userConfig.opts.boardTheme] || BOARD_THEMES['wood']);
-
-  $effect(() => {
-    $inspect(rawPgn);
-  });
 
   // How later cards reach this app (see runningApp.ts)
   $effect(() =>
     exposeApp({
-      updateChessMode(newMode) {
-        boardMode = newMode as typeof boardMode;
+      showCard(card) {
         clearStates();
+        userText = card.userText;
+        gameStore?.showCard(card);
       },
-      updateRawPgn(newPgn) {
-        rawPgn = newPgn;
+      loadPgn(pgn) {
         clearStates();
+        gameStore?.loadPgn(pgn);
       },
-      updateUserText(newText) {
-        userText = newText;
+      setBoardMode(mode) {
         clearStates();
+        gameStore?.setMode(mode);
       },
-      updateChapterIdx: (newIdx) => (chapterIdx = newIdx),
-      updateCardKey: (newKey) => (cardKey = newKey),
-      // Re-reads the card's settings from the page into this app's config store
+      setChapter: (index) => gameStore?.setChapter(index),
       refreshUserConfig: () => userConfig.refresh(),
     }),
   );
@@ -139,7 +123,7 @@
 
 <HelpWrapper bind:isHelpOpen />
 
-<GameProvider {rawPgn} {boardMode} {chapterIdx} {cardKey}>
+<GameProvider rawPgn={card.rawPgn} boardMode={card.boardMode} chapterIdx={card.chapterIdx} bind:gameStore>
   {#if userConfig.opts.shortcuts}
     <ShortcutManager
       onToggleHelp={toggleHelp}
@@ -162,7 +146,7 @@
           <EngineAnalysis />
         </div>
       </div>
-      {#if userText && (boardMode === 'Viewer' || (userConfig.opts.frontText && userText))}
+      {#if userText && (isViewer || (userConfig.opts.frontText && userText))}
         <div id="userTextContainer">
           <div id="textField">{@html userText}</div>
         </div>

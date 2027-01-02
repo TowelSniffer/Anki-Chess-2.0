@@ -1,4 +1,5 @@
 import type { UserConfigOpts } from '$Types/UserConfig';
+import type { RunningApp } from './runningApp';
 
 /**
  * Everything AnkiChess shares with Anki through the page: what Anki and the add-on put there,
@@ -79,20 +80,13 @@ declare global {
     receiveUciMessage?: (message: string) => void;
 
     // --- The running app, for the copies of this bundle that later cards load (runningApp.ts) ---
-    updateChessMode?: (mode: string) => void;
-    updateRawPgn?: (pgn: string) => void;
-    updateUserText?: (text: string) => void;
-    updateChapterIdx?: (index: number) => void;
-    updateCardKey?: (key: number) => void;
-    refreshUserConfig?: () => void;
+    __ANKI_CHESS_APP__?: RunningApp;
 
     // --- State that outlives a card (lifecycle.ts, card.ts, engineTransport.svelte.ts) ---
     __ANKI_CHESS_UNMOUNT__?: () => unknown;
     __ANKI_CHESS_OBSERVER__?: MutationObserver;
-    __CHESS_CARD_KEY__?: number;
     __CHESS_LAST_CARD_ID__?: string;
     /** Chapter the card on screen was opened on */
-    chapterIdx?: number;
     /** Active cloze ordinal, when the card on screen is a cloze card */
     cId?: string | null;
     __CHESS_WORKER__?: Worker;

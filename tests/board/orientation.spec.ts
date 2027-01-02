@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { bottomColor, evalBar, expectWhiteShare, openCard, play, settledBar, showBack, store } from '../support/card';
+import { bottomColor, evalBar, expectWhiteShare, nextCard, openCard, play, settledBar, showBack, store } from '../support/card';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 
@@ -70,9 +70,9 @@ test('the next card forgets how the last one was turned', async ({ page }) => {
     (window as any).USER_CONFIG = { ...(window as any).USER_CONFIG, flipPgn: false, randomOrientation: false };
     // Settings belong to a card template, so the next card is from another one
     (window as any).CARD_CONFIG = { modelName: 'Chess', cardName: 'Card 2' };
-    (window as any).refreshUserConfig();
-    (window as any).updateCardKey(99);
+    (window as any).__ANKI_CHESS_APP__.refreshUserConfig();
   });
+  await nextCard(page, cards.w);
   await expect.poll(() => bottomColor(page)).toBe('white');
   expect(await store(page, 'playerColor')).toBe('white');
   await expect.poll(() => store(page, 'currentPathKey')).toBe('');

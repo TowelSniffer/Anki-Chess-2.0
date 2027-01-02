@@ -46,8 +46,9 @@ export async function openReviewer(page: Page, bundle: string, { config, native 
     return existsSync(path) ? route.fulfill({ path }) : route.fulfill({ status: 404 });
   });
 
-  await page.addInitScript(({ native }) => {
+  await page.addInitScript(({ native, version }) => {
     const w = window as any;
+    w.testVersion = version; // in the bundle's name
     w.onUpdateHook = [];
     w.engineLog = [];
 
@@ -115,12 +116,12 @@ export async function openReviewer(page: Page, bundle: string, { config, native 
         engine.command(line);
       }
     };
-  }, { native });
+  }, { native, version });
   await page.goto('http://anki.test/');
 
   /** As reviewer.js does it: new contents, then each script replaced by a copy so that it runs */
-  const show = (html: string) =>
-    page.evaluate(async (html) => {
+  const show = (html: string, cardOrd = 1) =>
+    page.evaluate(async ([html, cardOrd]) => {
       const w = window as any;
       w.onUpdateHook = [];
       const qa = document.getElementById('qa')!;
@@ -133,8 +134,9 @@ export async function openReviewer(page: Page, bundle: string, { config, native 
         old.replaceWith(script);
         await loaded;
       }
+      document.body.className = `card card${cardOrd}`; // only now, after the scripts
       w.onUpdateHook.forEach((hook: () => void) => hook());
-    }, html);
+    }, [html, cardOrd] as const);
 
   const front = (pgn: string) =>
     template('front.html')
@@ -146,8 +148,10 @@ export async function openReviewer(page: Page, bundle: string, { config, native 
       .replace('// __USER_CONFIG__', `window.USER_CONFIG = ${JSON.stringify(opts)};`);
 
   return {
-    question: (pgn: string) => show(front(pgn)),
-    answer: (pgn: string) => show(template('back.html').replace('{{FrontSide}}', front(pgn))),
+    /** cardOrd: which of the note's cards, for a note with one for each chapter */
+    question: (pgn: string, cardOrd?: number) => show(front(pgn), cardOrd),
+    answer: (pgn: string, cardOrd?: number) =>
+      show(template('back.html').replace('{{FrontSide}}', front(pgn)), cardOrd),
     /** A card of another note type */
     otherNote: () => show('<p>Capital of France?</p>'),
   };
@@ -156,3 +160,17 @@ export async function openReviewer(page: Page, bundle: string, { config, native 
 /** The engine arrows really drawn on the board, as the text on them (the chance to win) */
 export const drawnEngineArrows = (page: Page) =>
   page.locator('#board svg.cg-shapes line[stroke="#272727"], #board svg.cg-shapes line[stroke="#3d3d3d"]').count();
+
+/** The squares that have a piece on them */
+export const occupied = (page: Page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('#board cg-board piece:not(.ghost)'), (piece) => (piece as any).cgKey)
+      .sort()
+      .join(' '),
+  );
+
+export async function clickSquare(page: Page, square: string) {
+  const box = (await page.locator('#board cg-board').boundingBox())!; // White at the bottom
+  const x = box.x + (box.width / 8) * ('abcdefgh'.indexOf(square[0]) + 0.5);
+  await page.mouse.click(x, box.y + (box.height / 8) * (8 - +square[1] + 0.5));
+}

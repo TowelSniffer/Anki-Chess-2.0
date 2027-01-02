@@ -1,4 +1,5 @@
 import { editedNote, isEditorPage } from '$anki/pageData';
+import type { Card } from '$anki/card';
 import type { Color as CgColor, Key } from '@lichess-org/chessground/types';
 import type { Api } from '@lichess-org/chessground/api';
 import type { Square, Move, Color } from 'chess.js';
@@ -15,7 +16,7 @@ import type {
 import type { EngineStore, AnalysisScore, EnginePosition } from './engineStore.svelte';
 import type { TimerStore } from '$stores/timerStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
-import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, isEngineChapter, ENGINE_CARD_TAG, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
+import { parseMultiPgn, derivePlaylistMeta, joinPlaylistPgn, pgnHasMoves, readClozeMap, isEngineChapter, opensEngineCard, ENGINE_CARD_TAG, FLASHCARD_SECTION, type PlaylistItem } from '$features/pgn/pgnMulti';
 
 import { DEFAULT_POSITION } from 'chess.js';
 import { Chessground } from '@lichess-org/chessground';
@@ -44,6 +45,9 @@ import { moveAudio, playSound } from '$features/audio/audio';
 import { parsePGN, classifyMove, getPgnTagValue, isFen, setPgnTag } from '$features/pgn/pgnParsing';
 import { setTrackedTimeout, destroyTimeouts } from '$utils/toolkit/whiteElephantDraw';
 
+/** Where a card's game comes from, and how it asks to be played */
+export type CardSource = Pick<Card, 'rawPgn' | 'boardMode' | 'chapterIdx'>;
+
 export class GameStore {
   /*
    * GAME STATE
@@ -68,6 +72,16 @@ export class GameStore {
   playback = new Playback(() => this.timerStore.resume());
 
   // --- State variables ---
+
+  /** The card that is open. Changed by openCard, showBack and setChapter. */
+  card: CardSource;
+  /** How it is played: its chapter and the settings can change the mode it asks for */
+  #boardMode: BoardModes = $derived.by(() => {
+    const { rawPgn, boardMode, chapterIdx } = this.card;
+    if (boardMode === 'Viewer') return 'Viewer';
+    if (opensEngineCard(rawPgn, chapterIdx)) return 'AI';
+    return boardMode === 'Puzzle' && this.getUserConfig.playBothSides ? 'Study' : boardMode;
+  });
 
   playlistCache = $state.raw<PlaylistItem[]>([]);
   /**
@@ -113,28 +127,20 @@ export class GameStore {
   #viewOnly = $state(false);
   #trackedPathKey: string | undefined;
   #moveMap = new SvelteMap<string, CustomPgnMove>();
-  #getPgn: () => string;
-  #getBoardMode: () => BoardModes;
-  #getChapterIdx: () => number;
-  #getCardKey: () => number;
+  /** The mode everything was last set up for, see #enterMode */
+  #enteredMode: BoardModes | undefined;
   #getConfig: () => UserConfigOpts;
 
   #storage: GameStorage;
 
   constructor(
-    getPgn: () => string,
-    getBoardMode: () => BoardModes,
-    getChapterIdx: () => number,
+    card: CardSource,
     getConfig: () => UserConfigOpts,
     getPersist: () => boolean,
-    getCardKey: () => number,
     engineStore: EngineStore,
     timerStore: TimerStore,
   ) {
-    this.#getPgn = getPgn;
-    this.#getBoardMode = getBoardMode;
-    this.#getChapterIdx = getChapterIdx;
-    this.#getCardKey = getCardKey;
+    this.card = $state.raw(card);
     this.#getConfig = getConfig;
 
     this.engineStore = engineStore;
@@ -143,9 +149,7 @@ export class GameStore {
     // --- Stored States ---
     this.#storage = new GameStorage(getPersist());
     if (this.boardMode !== 'Viewer') this.#storage.clearGame();
-    const initialPath = this.#storage.storedPath;
-    this.pgnPath = $state(initialPath);
-    this.#trackedPathKey = this.currentPathKey;
+    this.pgnPath = $state(this.#storage.storedPath);
     this.puzzleScore = $state<PuzzleScored | null>(this.#storage.puzzleScore);
 
     // A timed puzzle's clock, once stopped for good, is kept for the player bar and the back side
@@ -159,77 +163,16 @@ export class GameStore {
       if (this.getUserConfig.timerAdvance) showViewer();
     };
 
-    this.#setBoardMode(getBoardMode());
+    this.#enterMode(); // the card itself is opened once there is a board, see loadCgInstance
 
     $effect(() => {
       $inspect(this.pgnPath);
     });
 
-    let trackedPgn = this.#getPgn();
-    let trackedMode = this.boardMode;
-    let trackedChapterIdx = this.#getChapterIdx();
-    let trackedCardKey = this.#getCardKey();
-
-    console.log(trackedChapterIdx);
-
+    // "Play both sides" can be switched while a puzzle is open: start it again the other way
     $effect(() => {
-      const newPGN = this.#getPgn();
-      const newMode = this.boardMode;
-      const newChapterIdx = this.#getChapterIdx();
-      const newCardKey = this.#getCardKey();
-
-      // A new card in review reloads from the note's PGN like a new note would, even when it
-      // shows the same PGN and chapter (a sibling card: Card 1, Card 2... of one note)
-      const cardChanged = newCardKey !== trackedCardKey;
-      const pgnChanged = newPGN !== trackedPgn || cardChanged;
-      const modeChanged = newMode !== trackedMode;
-      const chapterIdxChanged = newChapterIdx !== trackedChapterIdx  && this.playlistCache.length > 0;
-
-      if (!pgnChanged && !modeChanged && !chapterIdxChanged) return;
-
-      trackedPgn = newPGN;
-      trackedMode = newMode;
-      trackedChapterIdx = newChapterIdx;
-      trackedCardKey = newCardKey;
-
-      // A new card from the same note (cloze sibling) that also changes mode, or lands in a
-      // non-Viewer mode, needs a full fresh load: mode setup, cleared storage, start position.
-      const freshChapter = chapterIdxChanged && (modeChanged || newMode !== 'Viewer');
-
-      if (pgnChanged || modeChanged || freshChapter) {
-        console.log('pgnChanged, modeChanged');
-        this.#resetGameState();
-
-        const reloadCheck =
-          pgnChanged ||
-          freshChapter ||
-          (isPuzzleMode(newMode) && this.getUserConfig.mirror) ||
-          newMode === 'AI';
-
-        if (pgnChanged) this.pgnPath = [];
-        if (reloadCheck) this.#storage.clearGame();
-        this.#setBoardMode(newMode);
-
-        // Multi-PGN Parsing Intercept
-        if (pgnChanged) {
-          this.loadFromRawString(newPGN, newChapterIdx);
-        } else if (freshChapter) {
-          this.#loadChapterFresh(newChapterIdx);
-        } else if (reloadCheck) {
-          const targetItem = this.playlistCache[this.activeGameIndex];
-          if (targetItem) this.#loadNewGame(targetItem.pgn);
-          this.#runPostLoadScripts();
-        } else {
-          // The same game goes on, on the back side. The front may have been left half way
-          // through a wrong move.
-          this.snapBoard();
-          this.#trackedPathKey = this.currentPathKey;
-        }
-      } else if (chapterIdxChanged) {
-        console.log('chapterIdxChanged');
-        // Same PGN, still in Viewer: switch chapter, keeping edits and navigation paths
-        this.setActiveGame(newChapterIdx);
-      }
+      const mode = this.boardMode;
+      if (mode !== this.#enteredMode) untrack(() => this.openCard(this.card));
     });
 
     // Move effects
@@ -322,7 +265,7 @@ export class GameStore {
    */
 
   get boardMode(): BoardModes {
-    return this.#getBoardMode();
+    return this.#boardMode;
   }
 
   get activePlaylistItem(): PlaylistItem | undefined {
@@ -853,6 +796,64 @@ export class GameStore {
     }
   }
 
+  // --- Opening cards ---
+
+  /** Shows the card Anki has put on the page: a new one, or the back of the one that is open */
+  showCard(card: CardSource & { isAnswerSide: boolean }) {
+    // Not the back of this card: Anki can show a back without its front, e.g. in a preview
+    const isOther = card.rawPgn !== this.card.rawPgn;
+
+    if (!card.isAnswerSide || isOther) this.openCard(card);
+    else if (this.boardMode === 'Viewer') this.setChapter(card.chapterIdx); // the back again
+    else if (card.chapterIdx !== this.card.chapterIdx) this.openCard(card);
+    else this.showBack();
+  }
+
+  /** Opens a card from its beginning. Nothing of what was open before is kept. */
+  openCard(card: CardSource) {
+    this.card = card;
+    this.#resetGameState();
+    this.#storage.clearGame();
+    this.pgnPath = [];
+    this.puzzleScore = null;
+    this.#enterMode();
+    this.#openChapters();
+  }
+
+  /** Turns the card to its back, where the game goes on from how the front was left */
+  showBack() {
+    this.card = { ...this.card, boardMode: 'Viewer' };
+    this.#resetGameState();
+    this.#enterMode();
+    this.snapBoard(); // the front may have been left half way through a wrong move
+    this.#trackedPathKey = this.currentPathKey;
+  }
+
+  /** Puts right which of its chapters the card is about. On the back, edits are kept. */
+  setChapter(chapterIdx: number) {
+    if (chapterIdx === this.card.chapterIdx) return;
+    const card = { ...this.card, chapterIdx };
+    if (this.boardMode !== 'Viewer') return this.openCard(card);
+    this.card = card;
+    this.setActiveGame(chapterIdx);
+  }
+
+  /** Replaces everything with a PGN */
+  loadPgn(rawPgn: string) {
+    this.openCard({ ...this.card, rawPgn, chapterIdx: 0 });
+  }
+
+  setMode(boardMode: BoardModes) {
+    if (boardMode === this.boardMode) return;
+    if (boardMode === 'Viewer') this.showBack();
+    else this.openCard({ ...this.card, boardMode, chapterIdx: this.activeGameIndex });
+  }
+
+  #openChapters() {
+    this.loadFromRawString(this.card.rawPgn, this.card.chapterIdx);
+    this.#trackedPathKey = this.currentPathKey; // it is on the board already
+  }
+
   /**
    * Parses a raw multi-game PGN string, populates the cache, and loads index 0
    */
@@ -903,19 +904,6 @@ export class GameStore {
   }
 
   /**
-   * Loads a chapter from its cached PGN at the start position, for a new card.
-   * Unlike setActiveGame it doesn't serialize the outgoing game (puzzle play may be mirrored/annotated)
-   * or restore a saved navigation path, and it reloads even if the index is already active.
-   */
-  #loadChapterFresh(index: number) {
-    if (index < 0 || index >= this.playlistCache.length) return;
-    this.activeGameIndex = index;
-    this.#loadNewGame(this.playlistCache[index].pgn);
-    this.pgnPath = [];
-    this.#runPostLoadScripts();
-  }
-
-  /**
    * Switches the active game index, preserving all edits and navigation states.
    */
   setActiveGame(index: number) {
@@ -955,43 +943,31 @@ export class GameStore {
     this.#runPostLoadScripts();
   }
 
-  #setBoardMode(boardMode: BoardModes) {
-    // handle config states when setting BoardModes
+  /** Gets everything except the game itself ready for the mode the card is now in */
+  #enterMode() {
+    const mode = this.boardMode;
+    this.#enteredMode = mode;
     this.engineStore.stopAndClear();
     this.timerStore.reset();
     // The back side shows where the front's clock stopped; a new puzzle starts without one
-    this.finishedClock = boardMode === 'Viewer' ? this.#storage.finishedClock : null;
+    this.finishedClock = mode === 'Viewer' ? this.#storage.finishedClock : null;
 
-    if (boardMode !== 'Viewer') {
-      this.pgnPath = [];
-      this.#trackedPathKey = this.currentPathKey;
-      this.puzzleScore = null;
-    }
-
-    if (this.boardMode === 'Viewer') {
-      if (!this.getUserConfig.storePgnPath) {
-        this.#trackedPathKey = undefined;
-        this.pgnPath = [];
+    if (mode === 'Viewer') {
+      if (!this.getUserConfig.storePgnPath) this.pgnPath = [];
+      if (this.isPgnEditor && getPgnTagValue(this.card.rawPgn, '_Flip')) {
+        this.pgnPath = [0];
+        this.#storage.set('chess_flipPgnBool', 'true');
       }
-
-      if (this.isPgnEditor) {
-        // PGN Editor
-        const flipPgnTag = getPgnTagValue(this.#getPgn(), '_Flip');
-        if (flipPgnTag) {
-          this.pgnPath = [0];
-          this.#storage.set('chess_flipPgnBool', 'true');
-        }
-      }
+      return;
     }
 
-    if (boardMode !== 'Viewer') {
-      // The side to move belongs to the opponent, who plays first: the puzzle, or the engine
-      const shouldFlip = boardMode !== 'Study' && this.getUserConfig.flipPgn;
-      this.#storage.set('chess_flipPgnBool', `${shouldFlip}`);
-    }
-    if (isPuzzleMode(boardMode)) {
-      if (this.getUserConfig.randomOrientation)
-        this.#storage.set('chess_randOrientBool', `${!Math.round(Math.random())}`);
+    this.pgnPath = [];
+    this.puzzleScore = null;
+    // The side to move belongs to the opponent, who plays first: the puzzle, or the engine
+    const shouldFlip = mode !== 'Study' && this.getUserConfig.flipPgn;
+    this.#storage.set('chess_flipPgnBool', `${shouldFlip}`);
+    if (isPuzzleMode(mode) && this.getUserConfig.randomOrientation) {
+      this.#storage.set('chess_randOrientBool', `${!Math.round(Math.random())}`);
     }
   }
 
@@ -1014,7 +990,6 @@ export class GameStore {
     // In the editor a manual flip belongs to the chapter it was made on (see #orientChapter)
     if (this.isPgnEditor) this.#orientationOverride = false;
 
-    // Use the class state mapped in #setBoardMode
     let mirrorState = 'original';
     if (this.getUserConfig.mirror && this.boardMode !== 'Viewer') {
       mirrorState = assignMirrorState(parsedFen);
@@ -1385,7 +1360,7 @@ export class GameStore {
 
     // Automatically routes multi-PGN strings into the cache and handles post-load scripts.
     // Open on the card's own chapter (StartChapter / ClozeMap), not whichever chapter is first.
-    this.loadFromRawString(this.#getPgn(), this.#getChapterIdx());
+    this.#openChapters();
 
     return {
       destroy: () => {

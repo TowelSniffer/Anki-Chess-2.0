@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { clickSquare, openCard, play, showBack, store, turnEngineOn } from '../support/card';
+import { clickSquare, openCard, play, showBack, showCard, store, turnEngineOn } from '../support/card';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 
@@ -20,7 +20,7 @@ for (const on of [true, false]) {
       const w = window as any;
       w.USER_CONFIG = { ...w.USER_CONFIG, showCoordinates: !on };
       w.CARD_CONFIG = { modelName: 'Chess', cardName: 'Card 2' };
-      w.refreshUserConfig();
+      w.__ANKI_CHESS_APP__.refreshUserConfig();
     }, on);
     await expect(page.locator('#board coords')).toHaveCount(on ? 0 : 2);
   });
@@ -65,7 +65,7 @@ for (const on of [true, false]) {
 
   test(`frontText ${on}`, async ({ page }) => {
     await openCard(page, { boardMode: 'Puzzle', pgn: puzzle, config: { frontText: on } });
-    await page.evaluate(() => (window as any).updateUserText('Find the plan'));
+    await showCard(page, { pgn: puzzle, userText: 'Find the plan' });
     await page.waitForTimeout(200);
     await expect(page.locator('#textField')).toHaveCount(on ? 1 : 0);
     await showBack(page);

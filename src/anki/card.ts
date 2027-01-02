@@ -10,8 +10,8 @@ export interface Card {
   boardMode: BoardModes;
   userText: string;
   chapterIdx: number;
-  /** Changes for every question shown, also between cards that are otherwise the same */
-  cardKey: number;
+  /** The back of the card before it. Otherwise it is a new card to play, even when nothing else
+   *  differs: sibling cards of a note (Card 1, Card 2...) share the PGN and the chapter. */
   isAnswerSide: boolean;
 }
 
@@ -19,11 +19,6 @@ export function readCard(): Card {
   const pgnDiv = document.getElementById('anki-pgn');
   const rawPgn: string = pgnDiv ? pgnDiv.textContent.trim() : devPgn;
   const isAnswerSide = !!document.getElementById('chessRs-isAnswer');
-
-  // Every question shown is a new card to play, even when nothing else differs from the last
-  // one: sibling cards of a note (Card 1, Card 2...) share the PGN and the chapter. The answer
-  // side re-runs the bundle for the same card, so it keeps the key.
-  if (!isAnswerSide) window.__CHESS_CARD_KEY__ = (window.__CHESS_CARD_KEY__ ?? 0) + 1;
 
   window.cId = document.querySelector('.cloze')?.getAttribute('data-ordinal') || null;
 
@@ -34,7 +29,6 @@ export function readCard(): Card {
       ? devText
       : (document.getElementById('anki-textField')?.innerHTML ?? ''),
     chapterIdx: resolveChapterIdx(rawPgn),
-    cardKey: window.__CHESS_CARD_KEY__ ?? 1,
     isAnswerSide,
   };
 }

@@ -72,17 +72,27 @@ export async function play(page: Page, from: string, to: string) {
 }
 
 export const showBack = (page: Page) =>
-  page.evaluate(() => (window as any).updateChessMode('Viewer'));
+  page.evaluate(() => (window as any).__ANKI_CHESS_APP__.setBoardMode('Viewer'));
 
-/** Shows the front of another card, in the steps Anki's page takes (showCard in anki/runningApp.ts) */
-export const nextCard = (page: Page, pgn: string) =>
-  page.evaluate((pgn) => {
-    const w = window as any;
-    w.updateChapterIdx(0);
-    w.updateRawPgn(pgn);
-    w.updateChessMode('Puzzle');
-    w.updateCardKey((w.testCardKey = (w.testCardKey ?? 100) + 1));
-  }, pgn);
+interface ShownCard {
+  pgn: string;
+  /** The back of a card; otherwise the front of a new one */
+  back?: boolean;
+  chapterIdx?: number;
+  userText?: string;
+}
+
+/** Shows a card in the app that is open, as Anki's page does (showCard in anki/runningApp.ts) */
+export const showCard = (page: Page, { pgn, back = false, chapterIdx = 0, userText = '' }: ShownCard) =>
+  page.evaluate((card) => (window as any).__ANKI_CHESS_APP__.showCard(card), {
+    rawPgn: pgn,
+    boardMode: back ? 'Viewer' : 'Puzzle',
+    isAnswerSide: back,
+    chapterIdx,
+    userText,
+  });
+
+export const nextCard = (page: Page, pgn: string) => showCard(page, { pgn });
 
 /** Where the pieces stand on the board, and where the game says they should */
 export const pieces = (page: Page) =>
