@@ -1,6 +1,53 @@
 ## Changelog
 
-> **Notice:** It is highly recommended to make sure the [Companion Add-on](https://ankiweb.net/shared/info/1300975327) is up to date before updating this template!
+> **Updating:** The template comes with the [Companion Add-on](https://ankiweb.net/shared/info/1300975327), so updating the add-on in Anki (Tools > Add-ons > Check for Updates) updates the template too. Without the add-on, import the new `.apkg` file from the [releases page](https://github.com/TowelSniffer/Anki-Chess-2.0/releases).
+
+### Version 1.4.05
+
+A stability release. Most of the code behind puzzles, the engine and the PGN editor was reworked, which fixed a lot of bugs along the way.
+
+**Important**
+
+* Fixed the config menu overwriting the settings of another card or note type when you deleted one. *If you have deleted any before, check the settings of the ones you kept.*
+* Fixed saving a note in the PGN editor emptying a chapter that has a mistake in its PGN.
+
+**New**
+
+* `Single Click Move` now opens the promotion picker when promoting a pawn is the only way to reach the square.
+* The engine can now be turned off while it is still starting.
+
+**Puzzles**
+
+* Fixed the score not being saved for the back side after `View Solution`, when flipping right after a mistake, or when time ran out with `Strict Scoring` and `Timer Advance` on.
+* Fixed the last card's position showing on the next card after a wrong move.
+* Fixed single clicks not working after solving a puzzle.
+* Fixed the timer not stopping and `Auto Advance` not working with `Play Both Sides`.
+* Fixed the timer increment carrying over to the next card.
+* Fixed the back side showing the solved position with `Save Position` off.
+* Fixed the border not flashing when a card got the same score as the one before.
+
+**Board**
+
+* Fixed the board ignoring your next move after cancelling a promotion.
+* Fixed pieces landing on the wrong squares when stepping back right after a promotion.
+* Fixed the promotion sound playing twice.
+* Fixed the evaluation bar showing the wrong side if you flipped the board before the engine had a score.
+
+**Engine**
+
+* Fixed engine arrows showing on the next card, and the engine running on in the background after leaving a card.
+* Fixed the engine not restarting after a crash, or getting stuck when it stopped answering.
+* Fixed positions sometimes not being analysed after stopping or changing the engine.
+* Fixed `Analyse PGN` skipping the last move.
+* Fixed `Build Adaptive Tree` carrying on after it was cancelled, or into the next card.
+
+**Chapters and the PGN editor**
+
+* Fixed an "Invalid move: O-O" error when switching chapters with `Mirror` on.
+* Fixed `New Game` doing nothing when the board already had the same PGN.
+* Fixed choosing a different flashcard on a Basic note being undone.
+* Fixed `Make mainline` and `Promote variation` jumping to another move, and losing or misplacing comments, arrows and evaluations.
+* Fixed the chapter list showing an old position for the chapter you just left.
 
 ### Version 1.2.23
 
