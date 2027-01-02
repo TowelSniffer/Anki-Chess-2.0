@@ -538,8 +538,9 @@ export class GameStore {
     const engineStore = this.engineStore;
     return [
       ...getSystemShapes(pgnPath, this.#moveMap, this.boardMode),
-      // Only spread engine shapes if the engine's eval matches our visual FEN
-      ...(engineStore.enabled ? engineStore.getShapes(this.fen) : []),
+      // Only spread engine shapes if the engine's eval matches our visual FEN. Never on a
+      // puzzle, where they would give the answer away.
+      ...(engineStore.enabled && this.boardMode === 'Viewer' ? engineStore.getShapes(this.fen) : []),
     ];
   }
 

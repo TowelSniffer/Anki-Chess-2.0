@@ -304,8 +304,8 @@ export class EngineStore {
   // Method to request an engine swap
   // (the new index is already written to userConfig; activeEngineIndex reads it from there)
   async setEngineIndex(_index: number) {
-    const wasEnabled = this.enabled;
     const savedPos = this.#currentPos;
+    const mode = this.#boardMode;
 
     await this.stopAndClear();
     // Explicitly kill the native engine if switching
@@ -313,8 +313,9 @@ export class EngineStore {
       pycmd('chessRs:uci:STOP');
     }
     // Reboot the worker/native engine with the new index
-    if (wasEnabled && savedPos) {
-      this.enabled = true; // Re-enable so analyse() doesn't abort
+    // Unless the card was flipped or changed while the old engine was stopping: that turns the
+    // engine off, and it must stay off on a puzzle
+    if (this.enabled && savedPos && this.#boardMode === mode) {
       await this.#initWorker(savedPos);
     }
   }
