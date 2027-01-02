@@ -73,3 +73,26 @@ test('after a reload, a native engine still busy with the last card starts afres
   await engineOn(page);
   await expect(page.locator('.engine-container .line .moves').first()).toHaveText(/Na6/);
 });
+
+test('the board in the help window leaves the card and its engine alone', async ({ page, bundle }) => {
+  const anki = await openReviewer(page, bundle);
+  await anki.question(WHITE);
+  await anki.answer(WHITE);
+  await engineOn(page);
+
+  await page.keyboard.press('Control+h');
+  await page.locator('.tab-btn', { hasText: 'Interactive Examples' }).click();
+  await expect(page.locator('.demo-wrapper piece').first()).toBeVisible();
+  await page.locator('.close-btn').click();
+  await expect(page.locator('.demo-wrapper')).toHaveCount(0);
+
+  // The engine goes on to the next position
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.engine-container .line .moves').first()).toHaveText(/Na6/);
+
+  // And still stops with the card
+  await page.evaluate(() => ((window as any).engineLog.length = 0));
+  await anki.otherNote();
+  await expect(page.locator('#chessRs-persistent-root')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).engineLog)).toContain('stop');
+});

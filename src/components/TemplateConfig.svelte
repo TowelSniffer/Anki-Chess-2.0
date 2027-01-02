@@ -3,10 +3,20 @@
   import { userConfig } from '$stores/userConfig.svelte';
   import { getConfigMenuData } from '$utils/configs/menu';
   import CustomInputs from '$components/uiUtility/CustomInputs.svelte';
-  import defaultConfig from '$anki/default_config.json';
-  import { generateFrontHtml } from '$anki/ankiConnect';
-  import backTemplate from '$anki/back.html?raw';
-  import defaultCss from '$anki/style.css?raw';
+  import defaultConfig from '$anki/templates/default_config.json';
+  import { generateFrontHtml } from '$anki/templates/ankiConnect';
+  import backTemplate from '$anki/templates/back.html?raw';
+  import defaultCss from '$anki/templates/style.css?raw';
+  import {
+    addCardType,
+    createNoteType,
+    deleteCardType,
+    deleteNoteType,
+    isAnkiDesktop,
+    saveAllCardConfigs,
+    waitForAnkiDesktop,
+  } from '$anki/addon';
+  import { allCardConfigs, cardTemplate } from '$anki/pageData';
   import { clickOutside } from '$utils/toolkit/clickOutside';
 
   import IconAdd from '~icons/material-symbols/add';
@@ -36,17 +46,18 @@
   });
 
   // Load Data
-  let initialModels = (window as any).__CHESS_MODEL_CONFIGS__;
+  let initialModels = allCardConfigs();
+  const reviewedTemplate = cardTemplate();
   let isReviewerFallback = $state(false);
 
-  if (!initialModels && (window as any).CARD_CONFIG) {
+  if (!initialModels && reviewedTemplate) {
     // Reviewer Mode fallback (Single Note Type Context)
     initialModels = [
       {
-        modelName: (window as any).CARD_CONFIG.modelName,
+        modelName: reviewedTemplate.modelName,
         cards: [
           {
-            cardName: (window as any).CARD_CONFIG.cardName,
+            cardName: reviewedTemplate.cardName,
             config: $state.snapshot(userConfig.opts),
           },
         ],
@@ -215,38 +226,32 @@
       switchCard(models.length - 1, 0);
     };
 
-    const w = window as any;
-    if (typeof w.pycmd === 'undefined') {
+    if (!isAnkiDesktop()) {
       addToList(); // dev server: no Anki to create it in
       return;
     }
-    const payload = JSON.stringify({
-      modelName: name,
-      isCloze,
-      frontHtml: generateFrontHtml(defaultConfig),
-      backHtml: backTemplate,
-      css: defaultCss,
-    });
-    // The add-on answers true once the note type exists (it shows its own error otherwise)
-    w.pycmd(`chessRs:createNoteType:${payload}`, (created: unknown) => {
-      if (created === true) addToList();
-    });
+    createNoteType(
+      {
+        modelName: name,
+        isCloze,
+        frontHtml: generateFrontHtml(defaultConfig),
+        backHtml: backTemplate,
+        css: defaultCss,
+      },
+      addToList,
+    );
   }
 
   async function handleNewCard() {
     const name = prompt('Enter new Card name:');
     if (name && activeModel) {
-      const w = window as any;
-      if (typeof w.pycmd !== 'undefined') {
-        const payload = JSON.stringify({
-          modelName: activeModel.modelName,
-          cardName: name,
-          // Use current config so Anki DB matches local Svelte state
-          frontHtml: generateFrontHtml($state.snapshot(userConfig.opts)),
-          backHtml: backTemplate,
-        });
-        w.pycmd(`chessRs:addCard:${payload}`);
-      }
+      addCardType({
+        modelName: activeModel.modelName,
+        cardName: name,
+        // Use current config so Anki DB matches local Svelte state
+        frontHtml: generateFrontHtml($state.snapshot(userConfig.opts)),
+        backHtml: backTemplate,
+      });
 
       updateBaselineStructure('addCard', name);
 
@@ -261,11 +266,7 @@
         `Delete ${activeModel.modelName}?\n\nWARNING: This will delete all Anki notes associated with this type.`,
       )
     ) {
-      const w = window as any;
-      if (typeof w.pycmd !== 'undefined') {
-        const payload = JSON.stringify({ modelName: activeModel.modelName });
-        w.pycmd(`chessRs:deleteModel:${payload}`);
-      }
+      deleteNoteType(activeModel.modelName);
 
       updateBaselineStructure('deleteModel');
 
@@ -276,14 +277,7 @@
 
   async function handleDeleteCard() {
     if (confirm(`Delete ${activeCard.cardName}?`)) {
-      const w = window as any;
-      if (typeof w.pycmd !== 'undefined') {
-        const payload = JSON.stringify({
-          modelName: activeModel.modelName,
-          cardName: activeCard.cardName,
-        });
-        w.pycmd(`chessRs:deleteCard:${payload}`);
-      }
+      deleteCardType(activeModel.modelName, activeCard.cardName);
 
       updateBaselineStructure('deleteCard');
 
@@ -297,18 +291,9 @@
       activeCard.config = $state.snapshot(userConfig.opts);
     }
 
-    const payload = JSON.stringify($state.snapshot(models));
-    const w = window as any;
-
-    let retries = 0;
-    while (typeof w.pycmd === 'undefined' && retries < 40) {
-      await new Promise((r) => setTimeout(r, 50));
-      retries++;
-    }
-
-    if (typeof w.pycmd !== 'undefined') {
+    if (await waitForAnkiDesktop()) {
       try {
-        w.pycmd(`chessRs:saveAll:${payload}`);
+        saveAllCardConfigs($state.snapshot(models));
         initialPayloadJSON = currentPayloadJSON;
       } catch (e) {
         alert('Bridge Error: Failed to send data to Anki.');
@@ -410,7 +395,7 @@
 
     <div class="header-right">
       <button class="save-btn" onclick={saveToAnki} disabled={models.length === 0 || !hasChanges}>
-        {#if userConfig.hasAddon || (window as any).__CHESS_MODEL_CONFIGS__}
+        {#if userConfig.hasAddon || allCardConfigs()}
           <IconSave /> Save
         {:else}
           <IconCopy /> Copy HTML

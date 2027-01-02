@@ -16,6 +16,7 @@
 
   import eruda from 'eruda';
   import { setContext } from 'svelte';
+  import { exposeApp } from '$anki/runningApp';
   import { RenderScan } from 'svelte-render-scan';
   import { userConfig } from '$stores/userConfig.svelte';
 
@@ -43,7 +44,7 @@
   let rawPgn = $state(initialRawPgn);
   // svelte-ignore state_referenced_locally
   let chapterIdx = $state(initialChapterIdx);
-  // Changes for each new card shown in review (see main.ts)
+  // Changes for each new card shown in review (see anki/card.ts)
   // svelte-ignore state_referenced_locally
   let cardKey = $state(initialCardKey);
 
@@ -60,42 +61,27 @@
     $inspect(rawPgn);
   });
 
-  $effect(() => {
-    (window as any).updateChessMode = (newMode: string) => {
-      if (boardMode !== newMode) boardMode = newMode as typeof boardMode;
-      clearStates();
-    };
-
-    (window as any).updateRawPgn = (newPgn: string) => {
-      if (rawPgn !== newPgn) rawPgn = newPgn;
-      clearStates();
-    };
-
-    (window as any).updateUserText = (newText: string) => {
-      if (userText !== newText) userText = newText;
-      clearStates();
-    };
-
-    (window as any).updateChapterIdx = (newIdx: number) => {
-      if (chapterIdx !== newIdx) chapterIdx = newIdx;
-    };
-
-    (window as any).updateCardKey = (newKey: number) => {
-      if (cardKey !== newKey) cardKey = newKey;
-    };
-
-    // Re-reads the card's settings (window.USER_CONFIG) into this app's config store
-    (window as any).refreshUserConfig = () => userConfig.refresh();
-
-    return () => {
-      delete (window as any).updateChessMode;
-      delete (window as any).updateRawPgn;
-      delete (window as any).updateUserText;
-      delete (window as any).updateChapterIdx;
-      delete (window as any).updateCardKey;
-      delete (window as any).refreshUserConfig;
-    };
-  });
+  // How later cards reach this app (see runningApp.ts)
+  $effect(() =>
+    exposeApp({
+      updateChessMode(newMode) {
+        boardMode = newMode as typeof boardMode;
+        clearStates();
+      },
+      updateRawPgn(newPgn) {
+        rawPgn = newPgn;
+        clearStates();
+      },
+      updateUserText(newText) {
+        userText = newText;
+        clearStates();
+      },
+      updateChapterIdx: (newIdx) => (chapterIdx = newIdx),
+      updateCardKey: (newKey) => (cardKey = newKey),
+      // Re-reads the card's settings from the page into this app's config store
+      refreshUserConfig: () => userConfig.refresh(),
+    }),
+  );
 
   // Player bars above and below the board (review only: the editor has its own layout)
   const showPlayerBars = $derived(userConfig.opts.playerBars && !isEditorWindow);

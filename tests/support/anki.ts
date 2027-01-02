@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '../..');
 const template = (name: string) =>
-  readFileSync(join(root, 'src/anki_templates', name), 'utf8');
+  readFileSync(join(root, 'src/anki/templates', name), 'utf8');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 
 /** The bundle, built once per worker outside the project, where the dev server would see it change */

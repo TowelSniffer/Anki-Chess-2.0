@@ -9,7 +9,7 @@
   import { EngineStore } from '$stores/engineStore.svelte';
   import { TimerStore } from '$stores/timerStore.svelte';
   import { userConfig } from '$stores/userConfig.svelte';
-  import defaultConfig from '$anki/default_config.json';
+  import defaultConfig from '$anki/templates/default_config.json';
   import { opensEngineCard } from '$features/pgn/pgnMulti';
 
   let {
@@ -78,30 +78,13 @@
     timerStore,
   );
 
-  // --- centralized cleanup ---
-  function forceTeardown() {
-    // purge orphaned dropdowns and modals from document.body.
-    document.querySelectorAll('.menu, .modal-backdrop, .nagTooltip, .global, .global-tooltip').forEach((el) => {
-      el.remove();
-    });
-    gameStore.destroy();
-    engineStore.destroy();
-    timerStore.destroy();
-    if (typeof (window as any).__SHORTCUT_TEARDOWN__ === 'function') {
-      (window as any).__SHORTCUT_TEARDOWN__();
-    }
-  }
-
-  // Attach to window so it survives the IIFE reset on card flip
-  (window as any).__ANKI_CHESS_TEARDOWN__ = forceTeardown;
-
   // Set Stores in context so child components can access them
   setContext('GAME_STORE', gameStore);
   if (import.meta.env.DEV) (window as any).gameStore = gameStore;
   setContext('ENGINE_STORE', engineStore);
   setContext('TIMER_STORE', timerStore);
 
-  // Cleanup
+  // Runs when Anki takes the card away too (see anki/lifecycle.ts)
   onDestroy(() => {
     gameStore.destroy();
     engineStore.destroy();

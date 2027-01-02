@@ -22,7 +22,9 @@
 
   import { getOptionsData } from '$utils/configs/menu';
   import { getContext } from 'svelte';
-  import { openExplorer } from '$utils/toolkit/ankiTools';
+  import { openExplorer } from '$anki/actions';
+  import { onStudySent } from '$anki/addon';
+  import { isEditorPage } from '$anki/pageData';
   import { shortcutTip } from '$features/shortcuts/shortcutTip';
   const isEditorWindow = getContext<boolean>('IS_EDITOR_WINDOW') ?? false;
 
@@ -46,11 +48,10 @@
   let sentStudy = $state.raw<{ id: string } | null>(null);
   $effect(() => {
     if (!isEditorWindow) return;
-    window.receiveStudy = (id) => {
+    return onStudySent((id) => {
       sentStudy = { id };
       showImporter = true;
-    };
-    return () => delete window.receiveStudy;
+    });
   });
   let showChapters = $state(false);
 
@@ -118,7 +119,7 @@
 
 {:else if isViewerMode}
 
-  {#if (window as any).__EDITOR_PGN__ || import.meta.env.DEV}
+  {#if isEditorPage() || import.meta.env.DEV}
     <button class="iconBtn" title="Import Game" onclick={() => (showImporter = true)}>
       <span class="md-small">
         <IconDownload />

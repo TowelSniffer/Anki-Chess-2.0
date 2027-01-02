@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openCard, store, turnEngineOn } from '../support/card';
+import { loadRecording } from '../support/replayEngine';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 
@@ -53,4 +54,34 @@ test('what the engine still says about an earlier card is ignored', async ({ pag
     return engineStore.engineAnalysis.size;
   });
   expect(stale).toBe(0);
+});
+
+test('the built-in engine goes by its own name after a native one', async ({ page }) => {
+  await openCard(page, {
+    pgn: '1. e4 e5 2. Nf3 *',
+    config: { addonEngineIndex: 0 },
+    recording: loadRecording('lc0'),
+  });
+  const name = () => page.evaluate(() => (window as any).gameStore.engineStore.getEngineName);
+  await page.waitForTimeout(100); // the add-on's handshake
+  await turnEngineOn(page);
+  await expect.poll(name).toMatch(/lc0/i);
+
+  await page.evaluate(() => {
+    const w = window as any;
+    w.Worker = class {
+      onmessage: ((e: { data: string }) => void) | null = null;
+      terminate() {}
+      postMessage(cmd: string) {
+        const reply = { uci: 'uciok', isready: 'readyok', stop: 'bestmove e2e4' }[cmd];
+        if (reply) setTimeout(() => this.onmessage?.({ data: reply }), 5);
+      }
+    };
+  });
+  await page.evaluate(async () => {
+    const { gameStore } = window as any;
+    gameStore.getUserConfig.addonEngineIndex = -1;
+    await gameStore.engineStore.setEngineIndex(-1);
+  });
+  await expect.poll(name).toMatch(/^Stockfish\.js/);
 });

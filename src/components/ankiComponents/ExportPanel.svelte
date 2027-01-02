@@ -1,5 +1,7 @@
 <script lang="ts">
   import { buildNoteFields, FLASHCARD_SECTION, hasIllegalStart } from '$features/pgn/pgnMulti';
+  import { createNote as sendNewNote, isAnkiDesktop, saveExportTargets, updateNote } from '$anki/addon';
+  import { editedNote, saveTargets } from '$anki/pageData';
   import type { GameStore } from '$stores/gameStore.svelte';
   import IconAdd from '~icons/material-symbols/add';
   import IconSave from '~icons/material-symbols/save-sharp';
@@ -12,26 +14,16 @@
 
   // Set when the editor was opened on an existing note: the panel then saves back to that
   // note (its deck and note type are fixed) instead of adding a new one.
-  const editNote = window.__EDITOR_NOTE__;
+  const editNote = editedNote();
 
-  let decks = (window as any).__ANKI_DECKS__ || [];
-  let validNoteTypes = (window as any).__ANKI_NOTE_TYPES__ || [];
-  let allModelsInfo = (window as any).__ANKI_MODELS_INFO__ || [];
+  const { decks, noteTypes, lastDeck, lastNoteType } = saveTargets();
 
-  // Filter down to only valid chess note types
-  let modelsInfo = allModelsInfo.filter(
-    (m: any) => validNoteTypes.includes(m.name) || m.hasPgn
-  );
+  // Map to the format CustomInputs expects
+  let deckOptions = decks.map((d, i) => ({ label: d, value: i }));
+  let noteOptions = noteTypes.map((m, i) => ({ label: m.name, value: i }));
 
-  // Map to the format CustomInputs expects using the structured modelsInfo
-  let deckOptions = decks.map((d: string, i: number) => ({ label: d, value: i }));
-  let noteOptions = modelsInfo.map((m: any, i: number) => ({ label: m.name, value: i }));
-
-  const savedDeckName = (window as any).__LAST_DECK__ || '';
-  const savedNoteName = (window as any).__LAST_NOTE__ || '';
-
-  let initialDeckIdx = Math.max(0, decks.indexOf(savedDeckName));
-  let initialNoteIdx = Math.max(0, modelsInfo.findIndex((m: any) => m.name === savedNoteName));
+  let initialDeckIdx = Math.max(0, decks.indexOf(lastDeck));
+  let initialNoteIdx = Math.max(0, noteTypes.findIndex((m) => m.name === lastNoteType));
 
   let selectedDeckIdx = $state(initialDeckIdx);
   let selectedNoteIdx = $state(initialNoteIdx);
@@ -40,27 +32,14 @@
   $effect(() => {
     if (editNote) {
       isCloze = editNote.isCloze;
-      window.cId = isCloze ? '1' : undefined;
       return;
     }
-    const selectedModel = modelsInfo[selectedNoteIdx];
+    const selectedModel = noteTypes[selectedNoteIdx];
     if (decks[selectedDeckIdx] && selectedModel) {
-      const payload = JSON.stringify({
-        deck: decks[selectedDeckIdx],
-        note: selectedModel.name,
-      });
-      const w = window as any;
-      if (typeof w.pycmd !== 'undefined') {
-        w.pycmd(`chessRs:saveExportTargets:${payload}`);
-      }
+      saveExportTargets(decks[selectedDeckIdx], selectedModel.name);
 
       // Update our external binding so EditorSidebar knows what UI to render
       isCloze = !!selectedModel.isCloze;
-      if (isCloze) {
-        window.cId = '1';
-      } else {
-        window.cId = undefined;
-      }
     }
   });
 
@@ -82,7 +61,7 @@
 
   function handleCreateCard() {
     // 1. Force a save of the current active board to ensure the cache is fresh
-    if ((window as any).saveCurPgn) (window as any).saveCurPgn();
+    gameStore.saveCurrentToCache();
 
     if (flashcardCount === 0) {
       return alert('You must assign at least one chapter to the Flashcards section.');
@@ -100,24 +79,22 @@
     const fields = buildNoteFields(gameStore.playlistCache, isCloze);
     if (!fields) return alert('No moves to export.');
 
-    if (typeof (window as any).pycmd === 'undefined') return;
+    if (!isAnkiDesktop()) return;
     if (editNote) saveExistingNote(fields);
     else createNote(fields);
   }
 
   function createNote(fields: NoteFields) {
-    const payload = JSON.stringify({
-      deckName: decks[selectedDeckIdx],
-      noteTypeName: modelsInfo[selectedNoteIdx]?.name, // Fixes the 'None' error
-      pgnData: fields.pgn,
-      clozeField: fields.clozeField,
-    });
-
-    (window as any).pycmd(`chessRs:createNewCard:${payload}`, (created: unknown) => {
-      // The addon answers true once the note exists. On a failure (or an older addon,
-      // which answers nothing) the chapters stay loaded so no work is lost.
-      if (created === true) gameStore.loadFromRawString(BLANK_CARD_PGN);
-    });
+    sendNewNote(
+      {
+        deckName: decks[selectedDeckIdx],
+        noteTypeName: noteTypes[selectedNoteIdx]?.name,
+        pgnData: fields.pgn,
+        clozeField: fields.clozeField,
+      },
+      // Until the note exists the chapters stay loaded, so no work is lost
+      () => gameStore.loadFromRawString(BLANK_CARD_PGN),
+    );
   }
 
   function saveExistingNote(fields: NoteFields, force = false) {
@@ -137,24 +114,22 @@
       if (!confirm(message)) return;
     }
 
-    const payload = JSON.stringify({
-      noteId: editNote.id,
-      mod: editNote.mod,
-      dialogId: window.__EDITOR_DIALOG_ID__,
-      pgnData: fields.pgn,
-      clozeField: fields.clozeField,
-      removedOrds,
-      force,
-    });
-
-    // On success the addon closes this window. 'conflict' means the note was changed in Anki
-    // after the editor opened it.
-    (window as any).pycmd(`chessRs:updateNote:${payload}`, (result: unknown) => {
-      if (result !== 'conflict') return;
-      if (confirm('This note was changed in Anki after the editor opened. Overwrite those changes?')) {
-        saveExistingNote(fields, true);
-      }
-    });
+    // On success the add-on closes this window
+    updateNote(
+      {
+        noteId: editNote.id,
+        mod: editNote.mod,
+        pgnData: fields.pgn,
+        clozeField: fields.clozeField,
+        removedOrds,
+        force,
+      },
+      () => {
+        if (confirm('This note was changed in Anki after the editor opened. Overwrite those changes?')) {
+          saveExistingNote(fields, true);
+        }
+      },
+    );
   }
 </script>
 

@@ -1,7 +1,7 @@
 import type { UserConfigOpts } from '$Types/UserConfig';
 import type { BoardModes } from '$Types/ChessStructs';
 
-import { showViewer } from '$utils/toolkit/ankiTools';
+import { showViewer } from '$anki/actions';
 
 export class TimerStore {
   // --- State ---

@@ -1,6 +1,6 @@
-import frontTemplate from '$anki/front.html?raw';
-import defaultConfig from '$anki/default_config.json';
-import pkg from '../../package.json';
+import frontTemplate from '$anki/templates/front.html?raw';
+import defaultConfig from '$anki/templates/default_config.json';
+import pkg from '../../../package.json';
 
 export function generateFrontHtml(userConfig: object): string {
   const finalConfig = { ...defaultConfig, ...userConfig };

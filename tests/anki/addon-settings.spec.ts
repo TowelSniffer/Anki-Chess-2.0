@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { REQUIRED_BRIDGE_VERSION } from '../../src/utils/toolkit/addonBridge';
+import { REQUIRED_BRIDGE_VERSION } from '../../src/anki/addon';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Logic tests only need Chromium');
 

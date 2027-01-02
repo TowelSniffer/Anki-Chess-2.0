@@ -21,7 +21,10 @@ import { SAME_AS_ACTIVE_ENGINE } from '$stores/engineStore.svelte';
 import type { UserConfigOpts } from '$Types/UserConfig';
 import type { MenuItem } from '$components/uiUtility/Dropdown.svelte';
 import { copyToClipboard } from '$utils/toolkit/copyToClipboard';
-import { editCardInEditor } from '$utils/toolkit/ankiTools';
+import { editCardInEditor } from '$anki/actions';
+import { saveEditorConfig, saveEnginePrefs } from '$anki/addon';
+import { isEditorPage, windowMode } from '$anki/pageData';
+import { loadPgn, setBoardMode } from '$anki/runningApp';
 import { shortcutHint } from '$features/shortcuts/shortcutTip';
 
 /** Menu entries may be conditional (`cond && {...}`); falsy ones are dropped */
@@ -44,14 +47,13 @@ function setConfigBoolean(key: BooleanKeys<UserConfigOpts>) {
  * when Anki restarts: the whole engine block from the PGN editor, the engine choices from review.
  */
 function saveEditorOptions() {
-  if (typeof pycmd === 'undefined') return;
   // The note settings dialog edits a card type's config; that isn't the user's own choice
-  const dialogMode = document.getElementById('chessRs-root')?.getAttribute('data-mode');
-  if (dialogMode && dialogMode !== 'pgn-editor') return;
-  if ((window as any).__ANKI_DECKS__) {
-    pycmd(`chessRs:saveEditorConfig:${JSON.stringify(userConfig.editorOptions)}`);
+  const mode = windowMode();
+  if (mode && mode !== 'pgn-editor') return;
+  if (isEditorPage()) {
+    saveEditorConfig(userConfig.editorOptions);
   } else if (userConfig.hasAddon) {
-    pycmd(`chessRs:saveEnginePrefs:${JSON.stringify(userConfig.enginePrefs)}`);
+    saveEnginePrefs(userConfig.enginePrefs);
   }
 }
 
@@ -104,9 +106,7 @@ export function getEngineOptionsData(
       value: userConfig.opts.analysisTime,
       onChange: (val: number) => {
         userConfig.opts.analysisTime = val;
-        if (typeof pycmd !== 'undefined' && (window as any).__ANKI_DECKS__) {
-          pycmd(`chessRs:saveEditorConfig:${JSON.stringify(userConfig.editorOptions)}`);
-        }
+        if (isEditorPage()) saveEditorConfig(userConfig.editorOptions);
       },
     },
     !isMCTS && {
@@ -118,9 +118,7 @@ export function getEngineOptionsData(
       value: userConfig.opts.analysisLines,
       onChange: (val: number) => {
         userConfig.opts.analysisLines = val;
-        if (typeof pycmd !== 'undefined' && (window as any).__ANKI_DECKS__) {
-          pycmd(`chessRs:saveEditorConfig:${JSON.stringify(userConfig.editorOptions)}`);
-        }
+        if (isEditorPage()) saveEditorConfig(userConfig.editorOptions);
       },
     },
     { type: 'separator' },
@@ -175,7 +173,7 @@ export function getOptionsData(
   gameStore: GameStore,
 ): MenuItem[] {
   return compact([
-    userConfig.hasAddon && !(window as any).__EDITOR_PGN__ && gameStore.boardMode === 'Viewer' && {
+    userConfig.hasAddon && !isEditorPage() && gameStore.boardMode === 'Viewer' && {
       type: 'action',
       icon: IconEdit,
       label: 'Edit Card',
@@ -218,39 +216,32 @@ export function getOptionsData(
         }
       },
     },
-    (window as any).__EDITOR_PGN__ && {
+    isEditorPage() && {
       type: 'action',
       icon: IconCopy,
       label: 'load FEN/PGN from clipboard',
       action: () => {
         const newPgn = prompt('Paste new PGN string:');
-        if (newPgn && (window as any).updateRawPgn) {
-          (window as any).updateRawPgn(newPgn);
-        }
+        if (newPgn) loadPgn(newPgn);
       },
     },
-    (window as any).__EDITOR_PGN__ && {
+    isEditorPage() && {
       type: 'action',
       icon: IconRobot,
       label: 'New Game',
-      action: () => {
-        if ((window as any).updateRawPgn) {
-          const newPgn = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-          (window as any).updateRawPgn(newPgn);
-        }
-      },
+      action: () => loadPgn('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'),
     },
-    !(window as any).__EDITOR_PGN__ && {
+    !isEditorPage() && {
       type: 'separator',
     },
-    !(window as any).__EDITOR_PGN__ && {
+    !isEditorPage() && {
       type: 'action',
       icon: IconSettings,
       label: 'Config',
       shortcut: shortcutHint('openConfig'),
       action: () => openTemplateConfig(),
     },
-    !(window as any).__EDITOR_PGN__ && {
+    !isEditorPage() && {
       type: 'action',
       icon: IconInfo,
       label: 'Help',
@@ -614,7 +605,7 @@ export function getDevMenuData(gameStore?: GameStore): MenuItem[] {
             options: ['Viewer', 'Puzzle', 'AI', 'Study'],
             value: gameStore.boardMode,
             onChange: (val: any) => {
-              (window as any)?.updateChessMode(val);
+              setBoardMode(val);
             },
           },
         ] satisfies MenuItem[])

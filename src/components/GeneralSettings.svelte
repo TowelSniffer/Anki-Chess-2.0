@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { browsePath as askForPath, isAnkiDesktop, onPathChosen, saveAddonSettings } from '$anki/addon';
+  import { addonConfig, chessNoteTypeNames } from '$anki/pageData';
   import CustomInputs from '$components/uiUtility/CustomInputs.svelte';
   import SettingRow from '$components/uiUtility/SettingRow.svelte';
   import IconAdd from '~icons/material-symbols/add';
@@ -8,8 +11,8 @@
   import IconFolder from '~icons/material-symbols/folder-open';
 
   // Grab whatever Python sent
-  let rawConfig = (window as any).__ADDON_CONFIG_STATE__ || {};
-  let allModels: string[] = (window as any).__ALL_MODELS__ || [];
+  let rawConfig = addonConfig();
+  let allModels = chessNoteTypeNames();
 
   let showAdvanced = $state(false);
 
@@ -89,60 +92,51 @@
       : [{ label: 'No valid notes left...', value: 'Select...' }],
   );
 
-  // Mount the global receiver for Python to call
-  $effect(() => {
-    (window as any).receiveBrowsePath = (selectedPath: string, parsedData: any = null) => {
-      if (pendingPathTarget === 'engine') {
-        config.engines[activeEngineIdx].path = selectedPath;
+  // The file the user picked after browsePath; for an engine, with what it says about itself
+  function receivePath(selectedPath: string, parsedData: any = null) {
+    if (pendingPathTarget === 'engine') {
+      config.engines[activeEngineIdx].path = selectedPath;
 
-        if (parsedData) {
-          config.engines[activeEngineIdx].id_name = parsedData.name;
-          config.engines[activeEngineIdx].author = parsedData.author;
+      if (parsedData) {
+        config.engines[activeEngineIdx].id_name = parsedData.name;
+        config.engines[activeEngineIdx].author = parsedData.author;
 
-          // Save the raw options first so your MCTS detection is accurate
-          config.engines[activeEngineIdx].custom_options = parsedData.options;
+        // Save the raw options first so your MCTS detection is accurate
+        config.engines[activeEngineIdx].custom_options = parsedData.options;
 
-          config.engines[activeEngineIdx].is_mcts = detectMCTS(config.engines[activeEngineIdx]);
+        config.engines[activeEngineIdx].is_mcts = detectMCTS(config.engines[activeEngineIdx]);
 
-          // Inject your hardware overrides into the newly imported engine data
-          for (const [key, override] of Object.entries(promotedOptions)) {
-            // Find the matching case-insensitive key from the engine
-            const engineKey = Object.keys(config.engines[activeEngineIdx].custom_options)
-              .find(k => k.toLowerCase() === key);
+        // Inject your hardware overrides into the newly imported engine data
+        for (const [key, override] of Object.entries(promotedOptions)) {
+          // Find the matching case-insensitive key from the engine
+          const engineKey = Object.keys(config.engines[activeEngineIdx].custom_options)
+            .find(k => k.toLowerCase() === key);
 
-            if (engineKey && override.default !== undefined) {
-              // Overwrite BOTH the current value and the baseline for the Reset button!
-              config.engines[activeEngineIdx].custom_options[engineKey].value = override.default;
-              config.engines[activeEngineIdx].custom_options[engineKey].default = override.default;
-            }
+          if (engineKey && override.default !== undefined) {
+            // Overwrite BOTH the current value and the baseline for the Reset button!
+            config.engines[activeEngineIdx].custom_options[engineKey].value = override.default;
+            config.engines[activeEngineIdx].custom_options[engineKey].default = override.default;
           }
         }
-
-        config.engines[activeEngineIdx].threads = getOptimalThreads(
-          config.engines[activeEngineIdx],
-        );
-      } else if (pendingPathTarget === 'syzygy') {
-        config.engines[activeEngineIdx].syzygy_path = selectedPath;
-      } else if (pendingPathTarget && config.engines[activeEngineIdx].custom_options[pendingPathTarget]) {
-        // Dynamically save the path to whatever UCI option requested it
-        config.engines[activeEngineIdx].custom_options[pendingPathTarget].value = selectedPath;
       }
-      pendingPathTarget = null;
-    };
 
-    return () => {
-      delete (window as any).receiveBrowsePath;
-    };
-  });
+      config.engines[activeEngineIdx].threads = getOptimalThreads(
+        config.engines[activeEngineIdx],
+      );
+    } else if (pendingPathTarget === 'syzygy') {
+      config.engines[activeEngineIdx].syzygy_path = selectedPath;
+    } else if (pendingPathTarget && config.engines[activeEngineIdx].custom_options[pendingPathTarget]) {
+      // Dynamically save the path to whatever UCI option requested it
+      config.engines[activeEngineIdx].custom_options[pendingPathTarget].value = selectedPath;
+    }
+    pendingPathTarget = null;
+  }
+  onDestroy(onPathChosen(receivePath));
 
   function browsePath(target: string, type: 'file' | 'folder' = 'file') {
     pendingPathTarget = target;
-    const w = window as any;
-    if (typeof w.pycmd !== 'undefined') {
-      w.pycmd(`chessRs:browsePath:{"type":"${type}", "target":"${target}"}`);
-    } else {
-      (window as any).receiveBrowsePath('/mock/path/file.bin');
-    }
+    if (isAnkiDesktop()) askForPath(type, target);
+    else receivePath('/mock/path/file.bin');
   }
 
   // Dedicated MCTS Detection Helper
@@ -191,17 +185,12 @@
 
   // Save Logic
   function saveConfig() {
-    const w = window as any;
-    if (typeof w.pycmd !== 'undefined') {
-      const payload = JSON.stringify($state.snapshot(config));
-      w.pycmd(`chessRs:saveAddonSettings:${payload}`);
+    const saved = $state.snapshot(config);
+    if (isAnkiDesktop()) saveAddonSettings(saved);
+    else console.log('Dev Mode Save Payload:', saved);
 
-      // Reset the baseline after saving
-      initialConfigJSON = currentConfigJSON;
-    } else {
-      console.log('Dev Mode Save Payload:', $state.snapshot(config));
-      initialConfigJSON = currentConfigJSON;
-    }
+    // Reset the baseline after saving
+    initialConfigJSON = currentConfigJSON;
   }
 
   function resetEngineOptions() {

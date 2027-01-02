@@ -3,6 +3,9 @@
   import GameThumbnail from './GameThumbnail.svelte';
   import PuzzleImportTab from './PuzzleImportTab.svelte';
   import IconClose from '~icons/material-symbols/close-sharp';
+  import { browseStudies as openStudyBrowser, findImported, isAnkiDesktop, openExternal, saveImportTargets } from '$anki/addon';
+  import { editedNote, lastImport } from '$anki/pageData';
+  import { loadPgn } from '$anki/runningApp';
   import type { GameStore } from '$stores/gameStore.svelte';
   import { getPgnTagValue, setPgnTag } from '$features/pgn/pgnParsing';
   import { finalPosition, parseMultiPgn, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
@@ -42,7 +45,7 @@
     date: string;
   }
 
-  const saved = (window.__LAST_IMPORT__ ?? {}) as Record<string, any>;
+  const saved = lastImport();
   const DEFAULT_FILTERS: GameFilters = {
     max: 15,
     speed: 'any',
@@ -56,7 +59,7 @@
 
   // Editing an existing note: replacing the editor's chapters would drop that note's cards,
   // so imports can only be added to them
-  const editingNote = !!window.__EDITOR_NOTE__;
+  const editingNote = !!editedNote();
 
   type Tab = 'games' | 'studies' | 'puzzles';
   let tab = $state<Tab>(['studies', 'puzzles'].includes(saved.tab) ? saved.tab : 'games');
@@ -123,19 +126,16 @@
     'https://lichess.org/account/oauth/token/create?scopes%5B%5D=study:read&scopes%5B%5D=puzzle:read&description=AnkiChess';
 
   function saveState() {
-    if (typeof pycmd === 'undefined') return;
-    pycmd(
-      `chessRs:saveImportTargets:${JSON.stringify({
-        tab,
-        user: username,
-        platform,
-        filters: $state.snapshot(filters),
-        games: $state.snapshot(games).slice(0, 30), // keep the config file small
-        studyQuery,
-        token,
-        puzzles: $state.snapshot(puzzleState),
-      })}`,
-    );
+    saveImportTargets({
+      tab,
+      user: username,
+      platform,
+      filters: $state.snapshot(filters),
+      games: $state.snapshot(games).slice(0, 30), // keep the config file small
+      studyQuery,
+      token,
+      puzzles: $state.snapshot(puzzleState),
+    });
   }
 
   // getPgnTagValue may coerce "true"/"false" to booleans; these fields always want text
@@ -286,23 +286,6 @@
       .map((g) => gameRow(g.url, `${g.white.username} vs ${g.black.username}`, g.pgn));
   }
 
-  /**
-   * Asks the add-on which games or chapters already have cards. They are found by their link,
-   * which the sites put in the PGN, so anything imported before this check existed counts too.
-   * links: id -> the end of the link; answers with the ids that have cards
-   */
-  function findImported(links: Record<string, string>): Promise<string[]> {
-    if (typeof pycmd === 'undefined' || Object.keys(links).length === 0) return Promise.resolve([]);
-    return new Promise((resolve) => {
-      // An older add-on doesn't know the question
-      const timeout = setTimeout(() => resolve([]), 5000);
-      (window as any).pycmd(`chessRs:findImported:${JSON.stringify(links)}`, (ids: unknown) => {
-        clearTimeout(timeout);
-        resolve(Array.isArray(ids) ? ids : []);
-      });
-    });
-  }
-
   /** Only the end of a Lichess link: it has been both lichess.org/<id> and lichess.org/game/<id> */
   const findImportedGames = (ids: string[]) =>
     findImported(Object.fromEntries(ids.map((id) => [id, id.startsWith('http') ? id : `/${id}`])));
@@ -380,8 +363,8 @@
         error = failed;
         return;
       }
-    } else if ((window as any).updateRawPgn) {
-      (window as any).updateRawPgn(pgn);
+    } else {
+      loadPgn(pgn);
     }
     onClose();
   }
@@ -542,9 +525,8 @@
 
   /** Lichess has no API to search studies: the add-on opens the site, with an import button */
   function browseStudies() {
-    if (typeof pycmd !== 'undefined') {
-      pycmd(`chessRs:browseStudies:${window.__EDITOR_DIALOG_ID__ ?? ''}`);
-    } else window.open('https://lichess.org/study', '_blank');
+    if (isAnkiDesktop()) openStudyBrowser();
+    else window.open('https://lichess.org/study', '_blank');
   }
 
   // A study sent from that window. The link also goes in the box, to fetch it again from there
@@ -587,7 +569,7 @@
 
   function openTokenPage() {
     // The add-on opens it in the system browser, where the user is signed in to Lichess
-    if (typeof pycmd !== 'undefined') pycmd(`chessRs:openExternal:${TOKEN_URL}`);
+    if (isAnkiDesktop()) openExternal(TOKEN_URL);
     else window.open(TOKEN_URL, '_blank');
   }
 </script>

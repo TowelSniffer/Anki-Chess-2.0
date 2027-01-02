@@ -33,7 +33,7 @@
         "./src/features/*"
       ],
       "$anki/*": [
-        "./src/anki_templates/*"
+        "./src/anki/*"
       ],
       "$Types/*": [
         "./src/Types/*"

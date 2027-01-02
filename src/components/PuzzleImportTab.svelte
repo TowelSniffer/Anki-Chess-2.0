@@ -2,6 +2,8 @@
   import { getContext } from 'svelte';
   import GameThumbnail from './GameThumbnail.svelte';
   import OpeningInput from './OpeningInput.svelte';
+  import { countExistingCards, createNotes, isAnkiDesktop } from '$anki/addon';
+  import { allCardConfigs, saveTargets } from '$anki/pageData';
   import type { GameStore } from '$stores/gameStore.svelte';
   import { buildNoteFields, FLASHCARD_SECTION } from '$features/pgn/pgnMulti';
   import {
@@ -84,20 +86,16 @@
   let error = $state('');
 
   // --- Where "Create cards" puts the notes ---
-  const w = window as any;
-  const decks: string[] = w.__ANKI_DECKS__ || [];
-  const validNoteTypes: string[] = w.__ANKI_NOTE_TYPES__ || [];
-  const models: { name: string; isCloze?: boolean; hasPgn?: boolean }[] = (
-    w.__ANKI_MODELS_INFO__ || []
-  ).filter((m: any) => validNoteTypes.includes(m.name) || m.hasPgn);
+  const targets = saveTargets();
+  const { decks, noteTypes: models } = targets;
   const modelConfigs: { modelName: string; cards: { config?: { flipPgn?: boolean } }[] }[] =
-    w.__CHESS_MODEL_CONFIGS__ || [];
+    allCardConfigs() ?? [];
 
   // svelte-ignore state_referenced_locally
-  let deck = $state<string>(decks.includes(saved.deck) ? saved.deck : (w.__LAST_DECK__ || decks[0] || ''));
+  let deck = $state<string>(decks.includes(saved.deck) ? saved.deck : (targets.lastDeck || decks[0] || ''));
   // svelte-ignore state_referenced_locally
   let noteType = $state<string>(
-    models.some((m) => m.name === saved.noteType) ? saved.noteType : (w.__LAST_NOTE__ || models[0]?.name || ''),
+    models.some((m) => m.name === saved.noteType) ? saved.noteType : (targets.lastNoteType || models[0]?.name || ''),
   );
   const model = $derived(models.find((m) => m.name === noteType));
 
@@ -147,14 +145,13 @@
 
   /** Asks the add-on which puzzles already have cards; those start unticked */
   function markExisting() {
-    if (typeof pycmd === 'undefined' || rows.length === 0) return;
-    w.receiveCardCounts = (counts: Record<string, number>) => {
+    if (rows.length === 0) return;
+    countExistingCards(rows.map((r) => puzzleCardId(r.id)), (counts) => {
       rows = rows.map((r) => {
         const existing = counts[puzzleCardId(r.id)] ?? 0;
         return existing > 0 ? { ...r, existing, selected: false } : r;
       });
-    };
-    pycmd(`chessRs:checkExistingCards:${JSON.stringify(rows.map((r) => puzzleCardId(r.id)))}`);
+    });
   }
 
   async function fetchPuzzles() {
@@ -239,7 +236,7 @@
 
   async function createCards() {
     if (loading || selected.length === 0 || !deck || !model) return;
-    if (typeof pycmd === 'undefined') return;
+    if (!isAnkiDesktop()) return;
     loading = true;
     error = '';
     save();
@@ -259,11 +256,10 @@
       if (notes.length === 0) throw new Error('None of the selected puzzles could be read.');
 
       status = `Creating ${notes.length} card${notes.length === 1 ? '' : 's'}...`;
-      const payload = JSON.stringify({ deckName: deck, noteTypeName: model.name, notes });
-      w.pycmd(`chessRs:createNewCards:${payload}`, (created: unknown) => {
+      createNotes({ deckName: deck, noteTypeName: model.name, notes }, (created) => {
         loading = false;
         status = '';
-        if (typeof created !== 'number') {
+        if (created === undefined) {
           error = 'Could not create the cards. Update the AnkiChess add-on and try again.';
           return;
         }

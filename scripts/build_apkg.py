@@ -20,7 +20,7 @@ with open(os.path.join(PROJECT_ROOT, 'package.json'), 'r') as f:
     # Clean up the version string (e.g., "^17.1.0" -> "17.1.0")
     stockfish_version = pkg_data['dependencies']['stockfish'].strip('^~')
 
-TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), '../src/anki_templates')
+TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), '../src/anki/templates')
 
 with open(os.path.join(TEMPLATE_DIR, 'front.html'), 'r', encoding='utf-8') as f:
     RAW_FRONT = f.read()

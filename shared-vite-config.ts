@@ -28,7 +28,7 @@ export const sharedViteConfig = (options: UserConfig = {}): UserConfig => {
         $assets: path.resolve(__dirname, './src/assets'),
         $utils: path.resolve(__dirname, './src/utils'),
         $features: path.resolve(__dirname, './src/features'),
-        $anki: path.resolve(__dirname, './src/anki_templates'),
+        $anki: path.resolve(__dirname, './src/anki'),
         $Types: path.resolve(__dirname, './src/Types'),
       },
       extensions: ['.mjs', '.js', '.ts', '.svelte.ts', '.svelte', '.json'],

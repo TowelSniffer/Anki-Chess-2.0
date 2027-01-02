@@ -1,29 +1,25 @@
+import type { GameStore } from '$stores/gameStore.svelte';
 import { openingUrl } from '$features/chessJs/openings';
 import { userConfig } from '$stores/userConfig.svelte';
-import { setTrackedTimeout } from './whiteElephantDraw';
-import type { GameStore } from '$stores/gameStore.svelte';
+import { setTrackedTimeout } from '$utils/toolkit/whiteElephantDraw';
+import { editReviewedNote, isAnkiDesktop, openEditorExplorer, openExplorerWindow } from './addon';
+import { editorDialogId } from './pageData';
+import { setBoardMode } from './runningApp';
 
+/** Things the user can do that involve Anki, with what happens instead where it isn't there */
+
+/** Flips the card to its back once the puzzle is over, if the user wants that */
 export function showViewer(): void {
   if (!userConfig.opts.autoAdvance) return;
   setTrackedTimeout(() => {
-    if (typeof pycmd !== 'undefined') {
+    if (isAnkiDesktop()) {
       pycmd('ans');
     } else if (typeof AnkiDroidJS !== 'undefined') {
       showAnswer();
     } else {
-      (window as any)?.updateChessMode('Viewer');
+      setBoardMode('Viewer');
     }
   }, 300);
-}
-
-export function openLink(pyCmd: string, url: string) {
-  // Send message to Python backend
-  if (typeof pycmd !== 'undefined' && userConfig.hasAddon) {
-    pycmd(`${pyCmd}:${url}`);
-  } else {
-    // Fallback for dev server outside Anki
-    window.open(url, '_blank');
-  }
 }
 
 /**
@@ -32,11 +28,13 @@ export function openLink(pyCmd: string, url: string) {
  */
 export function openExplorer(opening?: string) {
   const url = openingUrl(opening);
-  const dialogId = window.__EDITOR_DIALOG_ID__;
-  if (dialogId && typeof pycmd !== 'undefined') {
-    pycmd(`chessRs:openEditorExplorer:${JSON.stringify({ url, dialogId })}`);
+  const dialogId = editorDialogId();
+  if (dialogId && isAnkiDesktop()) {
+    openEditorExplorer(url, dialogId);
+  } else if (isAnkiDesktop() && userConfig.hasAddon) {
+    openExplorerWindow(url);
   } else {
-    openLink('chessRs:openExplorer', url);
+    window.open(url, '_blank');
   }
 }
 
@@ -48,11 +46,7 @@ export function openExplorer(opening?: string) {
  * note's, so the editor loads the saved note instead.
  */
 export function editCardInEditor(gameStore: GameStore) {
-  if (typeof pycmd === 'undefined') return;
-
-  let pgnData = '';
-  if (!gameStore.isMirrored) {
-    pgnData = gameStore.exportFullPgn() ?? '';
-  }
-  pycmd(`chessRs:editNote:${JSON.stringify({ pgnData, chapterIdx: gameStore.activeGameIndex })}`);
+  if (!isAnkiDesktop()) return;
+  const pgnData = gameStore.isMirrored ? '' : (gameStore.exportFullPgn() ?? '');
+  editReviewedNote(pgnData, gameStore.activeGameIndex);
 }

@@ -18,7 +18,7 @@
   import TagEditorPopup from './uiUtility/TagEditorPopup.svelte';
 
   import { clickOutside } from '$utils/toolkit/clickOutside';
-  import { openExplorer } from '$utils/toolkit/ankiTools';
+  import { openExplorer } from '$anki/actions';
   import { focusEditable } from '$utils/toolkit/focusEditable';
   import { nags, isNagKey, blunderNags } from '$features/pgn/nags';
   import { openingAt, openingUrl } from '$features/chessJs/openings';

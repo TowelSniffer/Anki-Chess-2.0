@@ -7,11 +7,8 @@ import { SvelteMap } from 'svelte/reactivity';
 import { Chess, DEFAULT_POSITION, type Square } from 'chess.js';
 import { isEnginePosition } from '$features/chessJs/positions';
 import { setTrackedTimeout } from '$utils/toolkit/whiteElephantDraw';
-import pkg from '../../package.json';
-
-const sfVersion = pkg.dependencies.stockfish.replace(/[^0-9.]/g, '');
-const stockfishLiteSingleUrl = `/_chessRs-stockfish-${sfVersion}-lite-single.js`;
-const stockfishAsmUrl = `/_chessRs-stockfish-${sfVersion}-asm.js`;
+import { BUILT_IN_ENGINE_NAME, EngineTransport } from '$anki/engineTransport.svelte';
+import { addonConfig } from '$anki/pageData';
 
 export interface AnalysisScore {
   uci: string;
@@ -75,14 +72,21 @@ export class EngineStore {
 
   // --- Internal State ---
 
-  #engineName = $state<string>(`Stockfish.js ${sfVersion.split('.')[0]}`);
+  #engineName = $state<string>(BUILT_IN_ENGINE_NAME);
   #currentNps = 0;
   #totalNodes = 0;
   #crashCount = 0;
   #getConfig: () => UserConfigOpts;
   #getBoardMode: () => BoardModes;
   #currentFenLegalMoves = $state(1);
-  #useNative = $state(false); // For loadingPromise native UCI engines
+  #transport = new EngineTransport({
+    onMessage: (msg) => this.#handleEngineMessage(msg),
+    onCrash: (msg, workerFailed) => {
+      this.#handleEngineCrash(msg);
+      if (workerFailed) this.loadingPromise?.reject?.(new Error('Worker failed'));
+    },
+    onType: (type) => (this.activeEngineType = type),
+  });
   // Engine borrowed for a batch job (see withEngine); the saved setting is left untouched
   #engineOverride: number | null = null;
   #currentPos: EnginePosition | null = null; // The pos currently being processed
@@ -121,7 +125,7 @@ export class EngineStore {
   }
 
   get #addonConfig() {
-    return (window as any).__ADDON_CONFIG_STATE__ || {};
+    return addonConfig();
   }
 
   get #boardMode() {
@@ -159,11 +163,11 @@ export class EngineStore {
   }
 
   get localEngines(): any[] {
-    return (window as any).__ADDON_CONFIG_STATE__?.engines ?? [];
+    return this.#addonConfig.engines ?? [];
   }
 
   get isMCTS() {
-    if (!this.#useNative) return false;
+    if (!this.#transport.isNative) return false;
     const engines = this.#addonConfig.engines ?? [];
     const activeEngine = engines[this.activeEngineIndex];
     if (!activeEngine) return false;
@@ -309,9 +313,7 @@ export class EngineStore {
 
     await this.stopAndClear();
     // Explicitly kill the native engine if switching
-    if (typeof pycmd !== 'undefined') {
-      pycmd('chessRs:uci:STOP');
-    }
+    this.#transport.stopNativeEngine();
     // Reboot the worker/native engine with the new index
     // Unless the card was flipped or changed while the old engine was stopping: that turns the
     // engine off, and it must stay off on a puzzle
@@ -363,7 +365,7 @@ export class EngineStore {
     this.#pendingPos = pos;
 
     // Check if neither engine type is available
-    const noEngineAvailable = !(window as any).__CHESS_WORKER__ && !this.#useNative;
+    const noEngineAvailable = !this.#transport.isConnected;
     if (noEngineAvailable || this.loadingPromise || this.#bestMovePromise) return;
 
     await this.#stopAndWait();
@@ -389,7 +391,7 @@ export class EngineStore {
 
     this.#bestMovePromise = { promise, resolve };
 
-    const noEngineAvailable = !(window as any).__CHESS_WORKER__ && !this.#useNative;
+    const noEngineAvailable = !this.#transport.isConnected;
 
     if (noEngineAvailable || this.loadingPromise) {
       await this.#initWorker(pos);
@@ -688,16 +690,7 @@ export class EngineStore {
     this.stopAndClear();
     if (this.#updateTimeout) clearTimeout(this.#updateTimeout);
 
-    if (this.#useNative) {
-      delete (window as any).receiveUciMessage;
-    } else {
-      const sharedWorker = (window as any).__CHESS_WORKER__;
-      if (sharedWorker) {
-        // Disconnect the old Svelte instance so it stops receiving reactivity updates
-        sharedWorker.onmessage = null;
-        sharedWorker.onerror = null;
-      }
-    }
+    this.#transport.disconnect();
   }
 
   // --- Private ---
@@ -838,43 +831,6 @@ export class EngineStore {
     return new Promise<void>((resolve) => setTrackedTimeout(resolve, ms));
   }
 
-  async #spawnBestWorker(): Promise<Worker> {
-    return new Promise((resolve) => {
-      this.activeEngineType = 'WASM-Lite';
-      const testWorker = new Worker(stockfishLiteSingleUrl);
-      let isResolved = false;
-
-      // Catch the asynchronous CSP 'fetch' error
-      testWorker.onerror = () => {
-        if (isResolved) return;
-        isResolved = true;
-
-        console.groupCollapsed('AnkiChess: Expected Engine Fallback (Click to expand)');
-        console.warn('The CSP "refused to connect" error above is normal on newer Anki versions.');
-        console.info(
-          'Anki blocks WebAssembly compilation. Gracefully falling back to the ASM engine.',
-        );
-        console.groupEnd();
-
-        testWorker.terminate();
-        this.activeEngineType = 'ASM';
-        resolve(new Worker(stockfishAsmUrl));
-      };
-
-      // If the worker responds, it bypassed the CSP successfully (e.g., AnkiDroid)
-      testWorker.onmessage = () => {
-        if (isResolved) return;
-        isResolved = true;
-        // Resolve the successful WASM worker.
-        // (The caller will overwrite onmessage to handle the main logic)
-        resolve(testWorker);
-      };
-
-      // Ping the worker to force a response or a crash
-      testWorker.postMessage('uci');
-    });
-  }
-
   async #initWorker(pos: EnginePosition): Promise<void> {
     const { promise, resolve, reject } = Promise.withResolvers<void>();
 
@@ -885,101 +841,21 @@ export class EngineStore {
 
     this.loadingPromise = { promise, resolve, reject };
 
-    const idx = this.activeEngineIndex;
-    const addonReady = (window as any).__ANKI_DECKS__ || (window as any).ANKI_CHESS_NATIVE_READY;
-    this.#useNative =
-      typeof pycmd !== 'undefined' && addonReady && idx >= 0;
-
-    // Determine backend
-    if (this.#useNative) {
-      this.activeEngineType = 'Native';
-
-      // Bind global receiver for Python
-      if (typeof window !== 'undefined') {
-        (window as any).receiveUciMessage = (msg: string) => {
-          if (/^error/i.test(msg)) {
-            this.#handleEngineCrash(msg);
-            return;
-          }
-
-          // Catch Engine ID
-          if (msg.startsWith('id name')) {
-            this.#engineName = msg.replace('id name ', '').split('+')[0];
-          } else {
-            // Pass standard analysis/bestmove lines to the main handler
-            this.#handleEngineMessage(msg);
-          }
-        };
-      }
-
-      // Boot the engine passing the requested index
-      this.#sendUci(`START:${idx}`);
-      this.#sendUci('stop'); // see below: the add-on's engine even outlives the page
-      this.#sendUci('uci');
-    } else {
-      // --- Web Worker Boot & Reconnection ---
-      try {
-        let worker = (window as any).__CHESS_WORKER__;
-
-        // Spawn if it doesn't exist
-        if (!worker) {
-          worker = await this.#spawnBestWorker();
-          (window as any).__CHESS_WORKER__ = worker;
-          (window as any).__CHESS_ENGINE_TYPE__ = this.activeEngineType;
-        } else {
-          // Or claim the existing one
-          this.#engineName = `Stockfish.js ${sfVersion.split('.')[0]}`;
-          this.activeEngineType = (window as any).__CHESS_ENGINE_TYPE__ || 'ASM';
-        }
-
-        // Attach the CURRENT Svelte instance's handlers
-        worker.onerror = (err: any) => {
-          console.error('Stockfish Worker Crashed:', err);
-          const msg = err?.message ?? '';
-          this.#handleEngineCrash(msg);
-          this.loadingPromise?.reject?.(new Error('Worker failed'));
-        };
-
-        worker.onmessage = (e: MessageEvent) => {
-          const msg = e.data;
-          if (/^error/i.test(msg) || msg.includes('unreachable')) {
-            this.#handleEngineCrash(msg);
-          } else {
-            this.#handleEngineMessage(msg);
-          }
-          // State Machine: Ping it to verify it's alive and ready
-        };
-
-        // The engine outlives the card, and may still be thinking about a position from a page
-        // Anki wiped. It would hold up the next search, and its lines would pass for ours.
-        this.#sendUci('stop');
-        // Ping the worker to trigger the uciok -> readyok chain
-        this.#sendUci('uci');
-      } catch (e) {
-        reject(e);
-      }
+    try {
+      await this.#transport.connect(this.activeEngineIndex);
+      if (!this.#transport.isNative) this.#engineName = BUILT_IN_ENGINE_NAME;
+    } catch (e) {
+      reject(e);
     }
     return promise;
   }
 
   #sendUci(cmd: string) {
-    if (this.#useNative && typeof pycmd !== 'undefined') {
-      pycmd(`chessRs:uci:${cmd}`);
-    } else {
-      const sharedWorker = (window as any).__CHESS_WORKER__;
-      if (sharedWorker) {
-        sharedWorker.postMessage(cmd);
-      }
-    }
+    this.#transport.send(cmd);
   }
 
   #handleEngineCrash(msg: string) {
-    const sharedWorker = (window as any).__CHESS_WORKER__;
-    if (sharedWorker) {
-      sharedWorker.terminate();
-      delete (window as any).__CHESS_WORKER__;
-      delete (window as any).__CHESS_ENGINE_TYPE__;
-    }
+    this.#transport.discardWorker();
 
     // Reset internal flags so the store knows it's no longer running
     this.isThinking = false;
@@ -1012,10 +888,16 @@ export class EngineStore {
   }
 
   #handleEngineMessage(msg: string) {
+    // The add-on's engines say who they are
+    if (this.#transport.isNative && msg.startsWith('id name')) {
+      this.#engineName = msg.replace('id name ', '').split('+')[0];
+      return;
+    }
+
     if (msg === 'uciok') {
       this.#crashCount = 0;
 
-      if (this.#useNative) {
+      if (this.#transport.isNative) {
         let combinedCmds: string[] = [];
         const activeEngine = this.#addonConfig.engines?.[this.activeEngineIndex];
 
@@ -1053,7 +935,7 @@ export class EngineStore {
       return;
     }
 
-    // Not ours: the end of a search some earlier card started (see #initWorker)
+    // Not ours: the end of a search some earlier card started (see EngineTransport)
     if (!this.isThinking) return;
 
     // ALWAYS process bestmove to unlock the engine's idle promises

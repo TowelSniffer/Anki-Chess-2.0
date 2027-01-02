@@ -2,6 +2,7 @@
   import { getContext, untrack } from 'svelte';
   import type { GameStore } from '$stores/gameStore.svelte';
   import GameThumbnail from './GameThumbnail.svelte';
+  import { editedNote, isClozeCard, isEditorPage } from '$anki/pageData';
   import ExportPanel from '$components/ankiComponents/ExportPanel.svelte';
   import IconEdit from '~icons/material-symbols/edit';
   import IconDelete from '~icons/material-symbols/delete';
@@ -29,12 +30,12 @@
 
   const gameStore = getContext<GameStore>('GAME_STORE');
 
-  // Detect if we are in the PGN Editor environment (Anki Decks passed via window)
-  const isEditor = !!(window as any).__ANKI_DECKS__;
+  // Detect if we are in the PGN Editor environment 
+  const isEditor = isEditorPage();
 
   // Export Panel Bindings
   // Set when the editor was opened on an existing note (see ExportPanel)
-  const editNote = window.__EDITOR_NOTE__;
+  const editNote = editedNote();
   let isCloze = $state(!!editNote?.isCloze);
 
   // Inline editing state (mirrors PgnViewer's comment editing)
@@ -63,7 +64,7 @@
   // card), "Chapter N" for context
   let titles = $derived(
     playlistTitles(gameStore.playlistCache, {
-      numberCards: isCloze || (isPopup && !!window.cId),
+      numberCards: isCloze || (isPopup && isClozeCard()),
       study: true,
     })
   );
@@ -239,9 +240,7 @@
   function deleteChapter(idx: number, e: MouseEvent) {
     e.stopPropagation();
     if (confirm('Are you sure you want to delete this chapter?')) {
-      if ((window as any).deletePgn) {
-        (window as any).deletePgn(idx);
-      }
+      gameStore.deletePlaylistItem(idx);
     }
   }
 

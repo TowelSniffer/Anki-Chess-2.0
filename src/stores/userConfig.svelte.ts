@@ -1,8 +1,19 @@
 import type { UserConfigOpts } from '$Types/UserConfig';
-import defaultConfig from '$anki/default_config.json';
-import { generateFrontHtml } from '$anki/ankiConnect';
-import { copyToClipboard } from '$utils/toolkit/copyToClipboard';
-import { isAddonBridgeCompatible, REQUIRED_BRIDGE_VERSION } from '$utils/toolkit/addonBridge';
+import defaultConfig from '$anki/templates/default_config.json';
+import {
+  handshake,
+  isAddonBridgeCompatible,
+  isAddonInstalled,
+  isAnkiDesktop,
+  REQUIRED_BRIDGE_VERSION,
+} from '$anki/addon';
+import {
+  addonConfig,
+  cardTemplateId,
+  isEditorPage,
+  savedCardConfig,
+  windowMode,
+} from '$anki/pageData';
 
 export class UserConfig {
   opts = $state<UserConfigOpts>(this.#readConfigFromWindow());
@@ -15,9 +26,7 @@ export class UserConfig {
       $effect(() => {
         // Loop through options and update sessionStorage
         for (const [key, value] of Object.entries(this.opts)) {
-          const getPrefixedKey = (key: string) =>
-            `${window.CARD_CONFIG?.modelName ?? ''}_${window.CARD_CONFIG?.cardName ?? ''}_${key}`;
-          sessionStorage.setItem(getPrefixedKey(key), String(value));
+          sessionStorage.setItem(this.#storageKey(key), String(value));
         }
       });
     });
@@ -42,7 +51,7 @@ export class UserConfig {
 
   /** Applies the addon's remembered engine choices over the card's own config (review) */
   #applySavedEnginePrefs() {
-    const saved = (window as any).__ADDON_CONFIG_STATE__?.editor_user_config;
+    const saved = addonConfig().editor_user_config;
     if (!saved) return;
     for (const key of Object.keys(this.enginePrefs) as (keyof UserConfig['enginePrefs'])[]) {
       const value = saved[key];
@@ -71,20 +80,22 @@ export class UserConfig {
   // --- METHODS ---
 
   refresh() {
-    // Force a re-read of window.USER_CONFIG and window.CARD_CONFIG
+    // Another card template may be on the page by now
     this.opts = this.#readConfigFromWindow();
 
     // Update legacy state tracking
-    if (typeof window !== 'undefined' && window.USER_CONFIG) {
-      this.lastSavedState = { ...window.USER_CONFIG } as UserConfigOpts;
-    } else if (typeof window !== 'undefined') {
-      this.lastSavedState = $state.snapshot(this.opts);
-    }
+    const saved = savedCardConfig();
+    this.lastSavedState = saved ? ({ ...saved } as UserConfigOpts) : $state.snapshot(this.opts);
 
     this.#checkConnections();
   }
 
   // --- PRIVATE METHODS ---
+
+  /** Changes made in review are kept for the session, per card template */
+  #storageKey(key: string) {
+    return `${cardTemplateId()}_${key}`;
+  }
 
   // --- Centralized Config Reader ---
   #readConfigFromWindow(): UserConfigOpts {
@@ -99,13 +110,7 @@ export class UserConfig {
   }
 
   #getConfigValue<K extends keyof UserConfigOpts>(key: K): UserConfigOpts[K] {
-    const model = window.CARD_CONFIG?.modelName ?? '';
-    const card = window.CARD_CONFIG?.cardName ?? '';
-    const prefix = typeof window !== 'undefined' ? `${model}_${card}_` : '';
-    const storageKey = `${prefix}${key}`;
-
-    const stored =
-      typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(storageKey) : null;
+    const stored = sessionStorage.getItem(this.#storageKey(key));
 
     // Prioritise session storage
     if (stored !== null) {
@@ -119,29 +124,26 @@ export class UserConfig {
       return stored as UserConfigOpts[K];
     }
 
-    return (window.USER_CONFIG?.[key] ?? defaultConfig[key]) as UserConfigOpts[K];
+    return (savedCardConfig()?.[key] ?? defaultConfig[key]) as UserConfigOpts[K];
   }
 
   async #checkConnections() {
     // 1. Check if we are inside the Add-on Settings Dialog
-    const root = typeof document !== 'undefined' ? document.getElementById('chessRs-root') : null;
-    if (root && root.getAttribute('data-mode') === 'addon-settings') {
+    if (windowMode() === 'addon-settings') {
       this.hasAddon = true; // We know the add-on is running
       return; // Exit early! Do NOT fire the handshake here.
     }
 
     // 2. Normal Handshake for the anki Reviewer
-    const w = window as any;
-    if (typeof w.pycmd !== 'undefined') {
+    if (isAnkiDesktop()) {
       try {
-        const engineInx = this.opts.addonEngineIndex ?? 0;
-        w.pycmd(`chessRs:handshake:${engineInx}`);
+        handshake(this.opts.addonEngineIndex ?? 0);
       } catch (e) {
         console.warn('Handshake skipped/failed.');
       }
 
       await new Promise((r) => setTimeout(r, 50));
-      if (w.ANKI_CHESS_ADDON_INSTALLED === true) {
+      if (isAddonInstalled()) {
         if (!isAddonBridgeCompatible()) {
           // Add-on features would send messages it doesn't understand: leave them off
           console.warn(
@@ -151,31 +153,9 @@ export class UserConfig {
         }
         this.hasAddon = true;
         // The editor window already loads these as its config
-        if (!w.__ANKI_DECKS__) this.#applySavedEnginePrefs();
+        if (!isEditorPage()) this.#applySavedEnginePrefs();
       }
     }
-  }
-
-  async save() {
-    if (typeof window === 'undefined') return;
-
-    this.lastSavedState = $state.snapshot(this.opts);
-
-    // --- STRATEGY 1: chessRs companion addon ---
-    if (this.hasAddon) {
-      // We send just the config. Python can figure out the current model.
-      const payload = JSON.stringify({
-        config: this.lastSavedState,
-        cardName: window.CARD_CONFIG?.cardName,
-      });
-      pycmd(`chessRs:saveConfig:${payload}`);
-      return;
-    }
-
-    // --- STRATEGY 2: Clipboard (Mobile/Manual) ---
-    console.warn('No connection found. Settings copied to clipboard.');
-    const clipboardString = generateFrontHtml(this.lastSavedState);
-    copyToClipboard(clipboardString);
   }
 }
 

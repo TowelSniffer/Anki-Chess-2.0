@@ -2,6 +2,22 @@
 module.exports = {
   forbidden: [
     {
+      name: 'anki-lifecycle-only-from-main',
+      severity: 'error',
+      comment: 'Only main.ts starts the app. Stop things in onDestroy, not through the lifecycle.',
+      from: { pathNot: '^src/main[.]ts$' },
+      to: { path: '^src/anki/lifecycle[.]ts$' }
+    },
+    {
+      name: 'anki-connection-knows-no-app',
+      severity: 'error',
+      comment:
+        'The modules that talk to Anki are used by the stores and components, so they must not ' +
+        'use those in turn. Things that need both go in src/anki/actions.ts.',
+      from: { path: '^src/anki/(addon|pageData|card|runningApp|engineTransport)[.]' },
+      to: { path: '^src/(stores|components)/' }
+    },
+    {
       name: 'no-circular',
       severity: 'warn',
       comment:

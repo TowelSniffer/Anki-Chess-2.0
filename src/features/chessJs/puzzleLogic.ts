@@ -5,7 +5,7 @@ import type { GameStore } from '$stores/gameStore.svelte';
 import { playSound } from '$features/audio/audio';
 import { navigateNextMove } from '$features/pgn/pgnNavigate';
 import { getLegalMove, type MoveInput } from './chessFunctions';
-import { showViewer } from '$utils/toolkit/ankiTools';
+import { showViewer } from '$anki/actions';
 import { setTrackedTimeout } from '$utils/toolkit/whiteElephantDraw';
 import { blunderNags } from '$features/pgn/nags';
 

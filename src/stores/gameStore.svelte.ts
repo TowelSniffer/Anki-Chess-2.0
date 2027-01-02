@@ -1,3 +1,4 @@
+import { editedNote, isEditorPage } from '$anki/pageData';
 import type { Color as CgColor, Key } from '@lichess-org/chessground/types';
 import type { Api } from '@lichess-org/chessground/api';
 import type { DragCurrent } from '@lichess-org/chessground/drag';
@@ -154,42 +155,6 @@ export class GameStore {
     };
 
     this.#setBoardMode(getBoardMode());
-
-    (window as any).switchChapter = (index: number) => this.setActiveGame(index);
-    (window as any).deletePgn = (index: number = this.activeGameIndex) => this.deletePlaylistItem(index);
-    (window as any).saveCurPgn = () => this.#saveCurrentToCache();
-
-    (window as any).insertNextPgn = (pgnText: string) => {
-      let newItems = parseMultiPgn(pgnText, FLASHCARD_SECTION);
-      if (newItems.length === 0) return;
-
-      // By default the new chapter goes right after the current one, in the section its
-      // copied tags give it
-      let insertIndex = this.activeGameIndex + 1;
-
-      // On a Cloze note a chapter made from a position is a new card, whatever section the
-      // chapter it was made from is in. It joins the end of the existing cards, so it doesn't
-      // push in ahead of them.
-      if (this.isClozeNote) {
-        newItems = newItems.map((item) => ({
-          ...item,
-          section: FLASHCARD_SECTION,
-          pgn: setPgnTag(item.pgn, 'StudyName', FLASHCARD_SECTION),
-        }));
-        const lastCardIdx = this.playlistCache.findLastIndex((x) => x.section === FLASHCARD_SECTION);
-        if (lastCardIdx !== -1) insertIndex = lastCardIdx + 1;
-      }
-
-      this.#insertChapters(newItems, insertIndex);
-    };
-
-    (window as any).addNewChapter = (pgnText: string) => {
-      const newItems = parseMultiPgn(pgnText, 'User Imports');
-      if (newItems.length > 0) {
-        newItems.forEach(item => this.addPlaylistItem(item, false));
-        this.setActiveGame(this.playlistCache.length - 1);
-      }
-    };
 
     $effect(() => {
       $inspect(this.pgnPath);
@@ -474,7 +439,7 @@ export class GameStore {
 
   /** True in the card creation / editing window, false in review */
   get isPgnEditor(): boolean {
-    return window.__EDITOR_PGN__ !== undefined;
+    return isEditorPage();
   }
 
   /** True when the open chapter is marked to be played against the engine */
@@ -500,7 +465,7 @@ export class GameStore {
   }
 
   get orientation(): CgColor {
-    if (window.__EDITOR_PGN__ !== undefined) {
+    if (this.isPgnEditor) {
       const side = this.#editorOrientation;
       if (!this.#orientationOverride) return side;
       return side === 'white' ? 'black' : 'white';
@@ -755,9 +720,34 @@ export class GameStore {
   }
 
   /** Splices chapters into the playlist and opens the first of them */
+  /** Adds chapters made from a position: next to the current one, or as a new card */
+  #insertNextChapter(pgnText: string) {
+    let newItems = parseMultiPgn(pgnText, FLASHCARD_SECTION);
+    if (newItems.length === 0) return;
+
+    // By default the new chapter goes right after the current one, in the section its
+    // copied tags give it
+    let insertIndex = this.activeGameIndex + 1;
+
+    // On a Cloze note a chapter made from a position is a new card, whatever section the
+    // chapter it was made from is in. It joins the end of the existing cards, so it doesn't
+    // push in ahead of them.
+    if (this.isClozeNote) {
+      newItems = newItems.map((item) => ({
+        ...item,
+        section: FLASHCARD_SECTION,
+        pgn: setPgnTag(item.pgn, 'StudyName', FLASHCARD_SECTION),
+      }));
+      const lastCardIdx = this.playlistCache.findLastIndex((x) => x.section === FLASHCARD_SECTION);
+      if (lastCardIdx !== -1) insertIndex = lastCardIdx + 1;
+    }
+
+    this.#insertChapters(newItems, insertIndex);
+  }
+
   #insertChapters(newItems: PlaylistItem[], insertIndex: number) {
     // Save the open chapter before indexes shift, then keep the index on that same chapter
-    this.#saveCurrentToCache();
+    this.saveCurrentToCache();
     const updatedCache = [...this.playlistCache];
     updatedCache.splice(insertIndex, 0, ...newItems);
     this.playlistCache = updatedCache;
@@ -780,10 +770,10 @@ export class GameStore {
       ? // buildMovePgn marks its PGN for the editor's own loader; a chapter doesn't need that
         buildMovePgn(this.rootGame, move).replace(/^\[_Flip "true"\]\n/, '')
       : this.exportPositionPgn(move.after);
-    if (!pgnText || !(window as any).insertNextPgn) return;
+    if (!pgnText) return;
 
     const chapterCount = this.playlistCache.length;
-    (window as any).insertNextPgn(pgnText);
+    this.#insertNextChapter(pgnText);
     // The new chapter opens at its start. With the move included, go to that move so the board
     // shows the position after it. The position is set outright, not animated, and the tracked
     // path is cleared first: when the chapter was made from the very first move, the old and
@@ -882,7 +872,7 @@ export class GameStore {
   /**
    * Serializes active edits and current navigation path back into the raw cache.
    */
-  #saveCurrentToCache() {
+  saveCurrentToCache() {
     // A position still being edited is kept, like any other edit
     if (this.playlistCache[this.activeGameIndex]) this.finishBoardEdit(true);
     const currentItem = this.playlistCache[this.activeGameIndex];
@@ -916,8 +906,8 @@ export class GameStore {
     // Give each flashcard chapter its Anki cloze number. Only a whole-note load does this:
     // chapters added later are numbered by the editor sidebar. The cloze field fallback is for
     // the note being edited, so it only applies to the editor's first load.
-    const clozeField = this.#firstLoadDone ? undefined : window.__EDITOR_NOTE__?.clozeField;
-    this.#fenIsEngineCard = !this.isPgnEditor || (!this.#firstLoadDone && !!window.__EDITOR_NOTE__);
+    const clozeField = this.#firstLoadDone ? undefined : editedNote()?.clozeField;
+    this.#fenIsEngineCard = !this.isPgnEditor || (!this.#firstLoadDone && !!editedNote());
     this.#firstLoadDone = true;
     const clozeMap = readClozeMap(rawMultiPgn, clozeField);
     for (const [ord, idx] of clozeMap) {
@@ -978,7 +968,7 @@ export class GameStore {
     }
 
     // 1. Save current state before switching, and remember which chapter is being left
-    this.#saveCurrentToCache();
+    this.saveCurrentToCache();
     const leaving = this.playlistCache[this.activeGameIndex];
     if (leaving) {
       this.#previousChapterId = leaving.id;
@@ -1028,7 +1018,7 @@ export class GameStore {
         this.pgnPath = [];
       }
 
-      if (window.__EDITOR_PGN__) {
+      if (this.isPgnEditor) {
         // PGN Editor
         const flipPgnTag = getPgnTagValue(this.#getPgn(), '_Flip');
         if (flipPgnTag) {
@@ -1066,7 +1056,7 @@ export class GameStore {
     this.parseError = parsedData.error || null;
 
     // In the editor a manual flip belongs to the chapter it was made on (see #orientChapter)
-    if (window.__EDITOR_PGN__ !== undefined) this.#orientationOverride = false;
+    if (this.isPgnEditor) this.#orientationOverride = false;
 
     // Use the class state mapped in #setBoardMode
     let mirrorState = 'original';
@@ -1488,7 +1478,7 @@ export class GameStore {
    */
   exportFullPgn(): string | null {
     if (this.playlistCache.length === 0) return this.exportCurrentPgn();
-    this.#saveCurrentToCache();
+    this.saveCurrentToCache();
     return joinPlaylistPgn(this.playlistCache) || null;
   }
 
@@ -2019,10 +2009,5 @@ export class GameStore {
     this.#moveMap.clear();
     this.cg?.destroy();
     this.cg = undefined;
-    delete (window as any).switchChapter;
-    delete (window as any).deletePgn;
-    delete (window as any).saveCurPgn;
-    delete (window as any).insertNextPgn;
-    delete (window as any).addNewChapter;
   }
 }

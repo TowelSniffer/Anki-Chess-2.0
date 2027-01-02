@@ -2,12 +2,14 @@
   import { getContext } from 'svelte';
   import type { GameStore } from '$stores/gameStore.svelte';
   import { userConfig } from '$stores/userConfig.svelte';
-  import { editCardInEditor } from '$utils/toolkit/ankiTools';
+  import { editCardInEditor } from '$anki/actions';
+  import { isAnkiDesktop } from '$anki/addon';
+  import { isEditorPage } from '$anki/pageData';
   import { matchShortcut, type ShortcutId } from '$features/shortcuts/shortcuts';
 
   const gameStore = getContext<GameStore>('GAME_STORE');
 
-  const isEditor = (window as any).__ANKI_DECKS__;
+  const isEditor = isEditorPage();
   const isEditorWindow = getContext<boolean>('IS_EDITOR_WINDOW') ?? false;
 
   let {
@@ -29,20 +31,6 @@
       uciMoves: gameStore.currentMove?.historyUci || '',
     };
   });
-
-  $effect(() => {
-    window.addEventListener('keydown', handleKeydown);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeydown);
-    };
-  });
-
-  // Expose this hook for the global teardown array
-  (window as any).__SHORTCUT_TEARDOWN__ = () => {
-    window.removeEventListener('keydown', handleKeydown);
-    delete (window as any).__SHORTCUT_TEARDOWN__;
-  };
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape' && isModalOpen) {
@@ -94,14 +82,16 @@
 
     // Review is a scratch board: changing the note happens in the PGN editor
     editCard: {
-      when: () => canUseAddon() && typeof pycmd !== 'undefined',
+      when: () => canUseAddon() && isAnkiDesktop(),
       run: () => editCardInEditor(gameStore),
     },
     previousChapter: { when: isViewer, run: () => gameStore.switchToPreviousChapter() },
-    deleteChapter: { when: isEditing, run: () => (window as any).deletePgn?.() },
+    deleteChapter: { when: isEditing, run: () => gameStore.deletePlaylistItem(gameStore.activeGameIndex) },
 
     openConfig: { when: () => !isEditor, run: () => onToggleSettings() },
     openHelp: { when: () => !isEditor, run: () => onToggleHelp() },
     closeMenus: { run: () => onClearStates() },
   };
 </script>
+
+<svelte:window onkeydown={handleKeydown} />

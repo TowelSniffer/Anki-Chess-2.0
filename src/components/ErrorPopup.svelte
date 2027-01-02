@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getContext } from 'svelte';
+  import { addonConfig } from '$anki/pageData';
   import type { GameStore } from '$stores/gameStore.svelte';
   import type { EngineStore } from '$stores/engineStore.svelte';
   import IconInfo from '~icons/material-symbols/info';
@@ -11,8 +12,7 @@
   const gameStore = getContext<GameStore>('GAME_STORE');
   const engineStore = getContext<EngineStore>('ENGINE_STORE');
 
-  const addonConfig = (window as any).__ADDON_CONFIG_STATE__ || {};
-  const engines = addonConfig.engines || [];
+  const engines = addonConfig().engines || [];
 </script>
 
 {#if gameStore.parseError}
