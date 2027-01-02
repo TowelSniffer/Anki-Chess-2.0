@@ -162,7 +162,7 @@
                   {turn === 'b' ? 'White ' : 'Black '}Checkmates
                 </div>
               {:else}
-                {@const loadingText = engineStore.loadingPromise && i === 0 ? 'Starting...' : ` `}
+                {@const loadingText = engineStore.isStarting && i === 0 ? 'Starting...' : ` `}
                 <div class="eval">&nbsp;</div>
                 <div class="moves">{loadingText}</div>
               {/if}

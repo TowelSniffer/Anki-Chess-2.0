@@ -84,13 +84,14 @@ async function playEngineMove(store: GameStore): Promise<void> {
 /** Starts the engine for an AI card. With Flip PGN on it has the side to move, and opens. */
 export async function startAiGame(store: GameStore): Promise<void> {
   const game = store.rootGame;
-  await store.engineStore.aiInit({
+  store.engineStore.turnOn({
     fen: store.fen,
     startFen: store.startFen,
     uciMoves: store.currentMove?.historyUci || '',
   });
-  const stillHere = store.boardMode === 'AI' && store.rootGame === game && store.engineStore.enabled;
-  if (stillHere && !store.isGameOver && store.turn === store.opponentColor[0]) {
+  await tick(); // the card is still being opened
+  const isStillHere = store.boardMode === 'AI' && store.rootGame === game;
+  if (isStillHere && !store.isGameOver && store.turn === store.opponentColor[0]) {
     await playEngineMove(store);
   }
 }

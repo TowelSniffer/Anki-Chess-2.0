@@ -14,7 +14,7 @@ test('an engine swap cut short by the next card leaves the engine off', async ({
   // The next card comes while the old engine is still stopping
   await page.evaluate(async () => {
     const w = window as any;
-    const swap = w.gameStore.engineStore.setEngineIndex(-1);
+    const swap = w.gameStore.engineStore.switchEngine();
     w.__ANKI_CHESS_APP__.showCard({
       rawPgn: '1. e4 e5 2. Nf3 *', boardMode: 'Puzzle', chapterIdx: 0, userText: '', isAnswerSide: false,
     });
@@ -47,9 +47,7 @@ test('what the engine still says about an earlier card is ignored', async ({ pag
   const stale = await page.evaluate(async () => {
     const w = window as any;
     const { engineStore } = w.gameStore;
-    await engineStore.stopAndClear();
-    await engineStore.stop();
-    engineStore.engineAnalysis.clear();
+    engineStore.reset();
     w.__CHESS_WORKER__.onmessage({ data: 'info depth 9 multipv 1 score cp 9 nodes 1 nps 1 pv a2a3' });
     w.__CHESS_WORKER__.onmessage({ data: 'bestmove a2a3' });
     return engineStore.engineAnalysis.size;
@@ -82,7 +80,7 @@ test('the built-in engine goes by its own name after a native one', async ({ pag
   await page.evaluate(async () => {
     const { gameStore } = window as any;
     gameStore.getUserConfig.addonEngineIndex = -1;
-    await gameStore.engineStore.setEngineIndex(-1);
+    await gameStore.engineStore.switchEngine();
   });
   await expect.poll(name).toMatch(/^Stockfish\.js/);
 });

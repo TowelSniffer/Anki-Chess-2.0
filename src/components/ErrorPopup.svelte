@@ -41,6 +41,7 @@
           value={userConfig.opts.addonEngineIndex ?? -1}
           onChange={(val: number) => {
             userConfig.opts.addonEngineIndex = val;
+            engineStore.switchEngine();
           }}
           options={[
             { label: 'Stockfish.js (Built-in)', value: -1 },

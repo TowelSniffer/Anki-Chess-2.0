@@ -6,8 +6,13 @@ import type { BoardModes } from '$Types/ChessStructs';
 import { SvelteMap } from 'svelte/reactivity';
 import { Chess, DEFAULT_POSITION, type Square } from 'chess.js';
 import { isEnginePosition } from '$features/chessJs/positions';
-import { setTrackedTimeout } from '$utils/toolkit/whiteElephantDraw';
-import { BUILT_IN_ENGINE_NAME, EngineTransport } from '$anki/engineTransport.svelte';
+import {
+  EngineSession,
+  type Search,
+  type SearchResult,
+} from '$features/engine/engineSession.svelte';
+import { untrack } from 'svelte';
+import { BUILT_IN_ENGINE_NAME } from '$anki/engineTransport.svelte';
 import { addonConfig } from '$anki/pageData';
 
 export interface AnalysisScore {
@@ -36,13 +41,6 @@ interface EngineAnalysis {
   totalNodes: number;
 }
 
-/** A promise together with its settle functions (shape returned by Promise.withResolvers) */
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject?: (reason?: unknown) => void;
-}
-
 export interface EnginePosition {
   fen: string;
   startFen: string;
@@ -52,11 +50,16 @@ export interface EnginePosition {
 /** batchEngineIndex value meaning "whichever engine is active" */
 export const SAME_AS_ACTIVE_ENGINE = -2;
 
-export class EngineStore {
-  /*
-   * ENGINE STATE
-   */
+/** How often the lines on screen change while the engine is thinking (ms) */
+const UPDATE_INTERVAL = 500;
+/** How late an engine that keeps its own time may be before it is told to stop (ms) */
+const OVERTIME = 1000;
 
+/**
+ * The user's engine: whether it is on, what it is asked, and what its answers mean.
+ * Starting, stopping and taking turns is up to EngineSession.
+ */
+export class EngineStore {
   // --- State variables ---
   enabled = $state(false);
   paused = $state(false);
@@ -66,53 +69,39 @@ export class EngineStore {
   engineError = $state<string | null>(null);
   activeEngineType = $state<string>('Loading Engine...');
 
-  // --- Non-reactive variables ---
-
-  isThinking = false;
-
   // --- Internal State ---
 
-  #engineName = $state<string>(BUILT_IN_ENGINE_NAME);
-  #currentNps = 0;
-  #totalNodes = 0;
-  #crashCount = 0;
   #getConfig: () => UserConfigOpts;
   #getBoardMode: () => BoardModes;
-  #currentFenLegalMoves = $state(1);
-  #transport = new EngineTransport({
-    onMessage: (msg) => this.#handleEngineMessage(msg),
-    onCrash: (msg, workerFailed) => {
-      this.#handleEngineCrash(msg);
-      if (workerFailed) this.loadingPromise?.reject?.(new Error('Worker failed'));
-    },
+  #engineName = $state<string>(BUILT_IN_ENGINE_NAME);
+  #session = new EngineSession({
+    getEngineIndex: () => this.activeEngineIndex,
+    getOptions: () => this.#engineOptions(),
+    onName: (name) => (this.#engineName = name),
     onType: (type) => (this.activeEngineType = type),
+    onError: (message, isFatal) => {
+      this.engineError = message;
+      if (isFatal) this.activeEngineType = 'Failed';
+    },
   });
-  // Engine borrowed for a batch job (see withEngine); the saved setting is left untouched
-  #engineOverride: number | null = null;
-  #currentPos: EnginePosition | null = null; // The pos currently being processed
-  #pendingPos: EnginePosition | null = null; // new request
+  /** Engine borrowed for a batch job (see withEngine); the saved setting is left untouched */
+  #borrowed: { index: number } | null = null;
+  /** What the user is looking at, also while the engine is busy with something else */
+  #livePos: EnginePosition | null = null;
 
-  #lineBuffer = new Map<number, AnalysisLine>(); // Buffer for incoming lines
+  // What the search that is running has said so far
+  #currentPos: EnginePosition | null = null;
+  #currentFenLegalMoves = $state(1);
+  #currentNps = 0;
+  #totalNodes = 0;
+  #lineBuffer = new Map<number, AnalysisLine>();
   #mctsNodeBuffer = new Map<string, { nodes: number; policy: number }>();
-  #updateTimeout: number | null = null; // UI timeout reference
-  #analysisTimeout: number | null = null; // UI timeout reference
-  #lastInfoUpdate = 0; // Last UI update performance reference
-
-  // Track if the engine is busy and provide a way to wait for it
-  #idlePromise: Promise<void> = Promise.resolve();
-  #idleResolver: (() => void) | null = null;
-  // Tracks if requestMove has been called but hasn't finished
-  loadingPromise = $state<Deferred<void> | null>(null);
-  #bestMovePromise: Deferred<string> | null = null;
+  #updateTimeout: number | undefined;
+  #lastUpdate = 0;
 
   constructor(getConfig: () => UserConfigOpts, getBoardMode: () => BoardModes) {
-    this.stop();
     this.#getConfig = getConfig;
     this.#getBoardMode = getBoardMode;
-
-    // $effect(() => {
-    //   $inspect(this.engineAnalysis)
-    // });
   }
 
   /*
@@ -146,7 +135,7 @@ export class EngineStore {
 
   // Computed property to determine the effective index
   get activeEngineIndex() {
-    const configInx = this.#engineOverride ?? this.#config.addonEngineIndex;
+    const configInx = this.#borrowed?.index ?? this.#config.addonEngineIndex;
     if (configInx !== null && configInx >= 0) {
       const engines = this.#addonConfig.engines ?? [];
       const isAddonEngine = engines[configInx];
@@ -158,8 +147,18 @@ export class EngineStore {
     return configInx ?? -1;
   }
 
+  /** The engine is being started, or started again */
+  get isStarting() {
+    return this.#session.status === 'starting';
+  }
+
+  /** The engine is busy with a search, or still stopping one */
+  get isThinking() {
+    return this.#session.isSearching;
+  }
+
   get getEngineName() {
-    return this.loadingPromise ? 'Loading Engine...' : this.#engineName;
+    return this.isStarting ? 'Loading Engine...' : this.#engineName;
   }
 
   get localEngines(): any[] {
@@ -167,15 +166,11 @@ export class EngineStore {
   }
 
   get isMCTS() {
-    if (!this.#transport.isNative) return false;
+    if (!this.#session.isNative) return false;
     const engines = this.#addonConfig.engines ?? [];
     const activeEngine = engines[this.activeEngineIndex];
     if (!activeEngine) return false;
     return !!activeEngine.is_mcts;
-  }
-
-  get #aiElo() {
-    return this.#config.aiElo;
   }
 
   getCachedWinChance(fen: string): number | undefined {
@@ -305,21 +300,62 @@ export class EngineStore {
       .filter((s) => s !== null) as CustomShape[];
   }
 
-  // Method to request an engine swap
-  // (the new index is already written to userConfig; activeEngineIndex reads it from there)
-  async setEngineIndex(_index: number) {
-    const savedPos = this.#currentPos;
-    const mode = this.#boardMode;
+  // --- On and off ---
 
-    await this.stopAndClear();
-    // Explicitly kill the native engine if switching
-    this.#transport.stopNativeEngine();
-    // Reboot the worker/native engine with the new index
-    // Unless the card was flipped or changed while the old engine was stopping: that turns the
-    // engine off, and it must stay off on a puzzle
-    if (this.enabled && savedPos && this.#boardMode === mode) {
-      await this.#initWorker(savedPos);
+  toggle(pos: EnginePosition) {
+    if (this.enabled) this.turnOff();
+    else this.turnOn(pos);
+  }
+
+  turnOn(pos: EnginePosition | null) {
+    this.enabled = true;
+    this.engineError = null;
+    untrack(() => this.#session.connect());
+    if (pos) this.analyse(pos);
+  }
+
+  turnOff() {
+    this.enabled = false;
+    this.#session.stop();
+  }
+
+  /** Pauses the analysis, or goes on with it */
+  toggleAnalysis(pos: EnginePosition) {
+    if (!this.enabled) return;
+    if (!this.paused || this.isThinking) {
+      this.paused = true;
+      this.#session.stop();
+    } else {
+      this.paused = false;
+      this.turnOn(pos);
     }
+  }
+
+  /** Stops what it is thinking about. It stays on. */
+  stop() {
+    this.#session.stop();
+  }
+
+  /** Back to how it was at first, for another card: off, and with nothing known */
+  reset() {
+    this.turnOff();
+    this.#forget();
+    this.#livePos = null;
+    if (!this.#borrowed) return;
+    this.#borrowed = null;
+    this.#session.quit();
+  }
+
+  destroy() {
+    this.reset();
+    this.#session.disconnect();
+  }
+
+  /** Changes to the engine that is now chosen in the settings */
+  switchEngine() {
+    this.#forget();
+    this.#session.quit();
+    if (this.enabled) this.turnOn(this.#livePos);
   }
 
   /**
@@ -331,108 +367,97 @@ export class EngineStore {
    */
   async withEngine<T>(index: number, job: () => Promise<T>): Promise<T> {
     const usual = this.activeEngineIndex;
-    const engines = this.#addonConfig.engines ?? [];
-    const wanted = index === SAME_AS_ACTIVE_ENGINE ? usual : index >= 0 && engines[index] ? index : -1;
+    const wanted = index === SAME_AS_ACTIVE_ENGINE ? usual : this.localEngines[index] ? index : -1;
 
     // Nothing to swap, or another job already holds the override
-    if (wanted === usual || this.#engineOverride !== null) return job();
+    if (wanted === usual || this.#borrowed) return job();
 
-    this.#engineOverride = wanted;
+    const borrowed = (this.#borrowed = { index: wanted });
     try {
-      await this.setEngineIndex(wanted);
+      this.switchEngine();
       return await job();
     } finally {
-      this.#engineOverride = null;
-      await this.setEngineIndex(usual);
+      // Another card has switched back already
+      if (this.#borrowed === borrowed) {
+        this.#borrowed = null;
+        this.switchEngine();
+      }
     }
   }
 
-  async analyse(pos: EnginePosition) {
-    // An illegal position can crash the engine. Only stop what it was doing, without waiting:
-    // the next position may already be queued by then.
-    if (!isEnginePosition(pos.startFen) || !isEnginePosition(pos.fen)) {
-      this.#pendingPos = null;
-      if (this.isThinking) this.#sendUci('stop');
-      return;
-    }
+  // --- Searches ---
 
-    // If we are already thinking about this exact FEN, do nothing
-    const isExisitingAnalysis =
-      this.isThinking && this.#currentPos?.fen === pos.fen && !this.#pendingPos;
-    if (this.paused || !this.enabled || isExisitingAnalysis) return;
+  /** Analyses the position on the board, for as long as the user stays on it */
+  analyse(pos: EnginePosition) {
+    untrack(() => {
+      this.#livePos = pos;
+      if (!this.enabled || this.paused) return;
 
-    // We que pending before engine checks in case engine is loading
-    this.#pendingPos = pos;
+      const wanted = this.#session.wanted;
+      // Whoever is waiting for a move comes first, and calls this again when they're done
+      if (wanted && !wanted.isLive) return;
+      if (wanted?.pos.fen === pos.fen) return;
+      // An illegal position can crash the engine
+      if (!isLegal(pos)) return this.#session.stop();
 
-    // Check if neither engine type is available
-    const noEngineAvailable = !this.#transport.isConnected;
-    if (noEngineAvailable || this.loadingPromise || this.#bestMovePromise) return;
-
-    await this.#stopAndWait();
-    // Check if pending position changed while waiting
-    if (this.#pendingPos?.fen !== pos.fen || this.#bestMovePromise) return;
-
-    this.#processPending();
-  }
-
-  async requestMove(
-    pos: EnginePosition,
-    moveTime: number = this.analysisThinkingTime,
-  ): Promise<string> {
-    if (!isEnginePosition(pos.startFen) || !isEnginePosition(pos.fen)) return '';
-    await this.stop(); // Ensure previous analysis is dead BEFORE creating new promises
-
-    const { promise, resolve } = Promise.withResolvers<string>();
-
-    // Tell the promise to self-nullify
-    promise.finally(() => {
-      this.#bestMovePromise = null;
+      this.#session.run({
+        pos,
+        isLive: true,
+        begin: () => {
+          this.#startListening(pos);
+          this.#recallAnalysis();
+          this.#setPosition(pos);
+          this.#session.send(`setoption name MultiPV value ${this.engineMultiPv}`);
+          this.#session.send('go infinite'); // with a time limit Lc0 gives no live stats
+          return this.analysisThinkingTime;
+        },
+        onLine: (line) => this.#readLine(line),
+        end: () => this.#stopListening(pos),
+      });
     });
-
-    this.#bestMovePromise = { promise, resolve };
-
-    const noEngineAvailable = !this.#transport.isConnected;
-
-    if (noEngineAvailable || this.loadingPromise) {
-      await this.#initWorker(pos);
-    }
-
-    this.#performAiSearch(pos, moveTime);
-
-    return promise;
   }
 
-  toggle(pos: EnginePosition) {
-    if (this.enabled) {
-      this.enabled = false;
-      this.stop();
-      return;
-    }
-    this.enabled = true;
-    this.#initWorker(pos);
+  /** Has the engine choose a move. Empty when there is none, or the engine was needed elsewhere. */
+  async requestMove(pos: EnginePosition, moveTime = this.analysisThinkingTime): Promise<string> {
+    const { move } = await this.#think(pos, () => {
+      if (this.#boardMode === 'AI') this.#limitStrength();
+      this.#setPosition(pos);
+      this.#session.send('setoption name MultiPV value 1');
+      if (!this.isMCTS) {
+        this.#session.send(`go movetime ${moveTime}`);
+        return moveTime + OVERTIME;
+      }
+      this.#session.send('go infinite');
+      return moveTime;
+    });
+    return move;
   }
 
-  async toggleAnalysis(pos: EnginePosition) {
-    if (!this.enabled) return;
-
-    if (this.isThinking || !this.paused) {
-      await this.stop();
-      this.paused = true;
-      return;
-    }
-    this.paused = false;
-    this.#initWorker(pos);
-  }
-
-  /** Resolves once the engine is ready */
-  async aiInit(pos: EnginePosition) {
-    if (!this.enabled) this.enabled = true;
-    if (this.isThinking) {
-      await this.stop();
-    }
-    this.#currentPos = pos;
-    await this.#delay(100);
-    await this.#initWorker(pos);
+  /**
+   * Runs a search for something that waits for its result.
+   * begin: sends the commands, and returns how long it may take (ms)
+   */
+  #think(pos: EnginePosition, begin: () => number, onLine?: () => void): Promise<SearchResult> {
+    if (!isLegal(pos)) return Promise.resolve({ move: '', isInterrupted: true });
+    return new Promise((resolve) => {
+      const search: Search = {
+        pos,
+        isLive: false,
+        begin: () => {
+          this.#startListening(pos);
+          return begin();
+        },
+        onLine: (line) => {
+          this.#readLine(line);
+          onLine?.();
+        },
+        end: (result) => {
+          this.#stopListening(pos);
+          resolve(result);
+        },
+      };
+      untrack(() => this.#session.run(search));
+    });
   }
 
   async adaptiveSearch(
@@ -441,7 +466,6 @@ export class EngineStore {
     cpMargin: number,
     noBranch: boolean = false,
   ): Promise<AnalysisScore[]> {
-    await this.stop();
     const tempChess = new Chess(pos.fen);
 
     let remainingMoves = tempChess
@@ -455,98 +479,72 @@ export class EngineStore {
 
     const idx = noBranch ? remainingMoves.length - 1 : 0;
     while (remainingMoves.length > idx) {
-      let pollInterval: number | undefined;
-      let stopSent = false;
+      /** Ends the search early, once it is clear whether the move is good enough */
+      const finishWhenClear = () => {
+        const bestLine = this.#lineBuffer.get(1);
 
-      this.#bestMovePromise?.resolve('');
-      const searchDeferred = Promise.withResolvers<string>();
-      // Tell the promise to self-nullify
-      searchDeferred.promise.finally(() => {
-        this.#bestMovePromise = null;
-      });
-      this.#bestMovePromise = searchDeferred;
+        if (bestLine) {
+          const depth = bestLine.depth;
+          const score = bestLine.scoreNormalized;
+          const isMate = bestLine.isMate;
 
-      {
+          let shouldAbort = false;
 
-        this.#currentPos = pos;
-        this.#pendingPos = null;
-        this.#lineBuffer.clear();
-        this.#mctsNodeBuffer.clear();
-        this.#currentNps = 0;
-        this.#totalNodes = 0;
+          if (depth >= 18) shouldAbort = true;
 
-        this.isThinking = true;
-        this.#lockEngine();
-
-        this.#setPositionCommand(pos);
-        this.#sendUci(`setoption name MultiPV value 1`);
-        // Let Stockfish handle the hard timeout natively
-        this.#sendUci(`go movetime ${moveTime} searchmoves ${remainingMoves.join(' ')}`);
-
-        // --- ADAPTIVE CUTOFF POLLING ---
-        pollInterval = window.setInterval(() => {
-          if (stopSent) return;
-
-          const bestLine = this.#lineBuffer.get(1);
-
-          if (bestLine && this.isThinking) {
-            const depth = bestLine.depth;
-            const score = bestLine.scoreNormalized;
-            const isMate = bestLine.isMate;
-
-            let shouldAbort = false;
-
-            if (depth >= 18) shouldAbort = true;
-
-            if (targetMate !== null && isMate) {
-              if (turn === 'w') {
-                if (targetMate > 0 && score > 0 && score <= targetMate) shouldAbort = true;
-                if (targetMate <= 0 && score <= 0 && score <= targetMate) shouldAbort = true;
-              } else {
-                if (targetMate < 0 && score < 0 && score >= targetMate) shouldAbort = true;
-                if (targetMate >= 0 && score >= 0 && score >= targetMate) shouldAbort = true;
-              }
-            }
-
-            if (depth >= 14) {
-              if (targetMate !== null) {
-                if (turn === 'w') {
-                  if (targetMate > 0) {
-                    if (!isMate && score < 200) shouldAbort = true;
-                    if (isMate && score > 0 && score > targetMate) shouldAbort = true;
-                  } else {
-                    if (isMate && score <= 0 && score > targetMate) shouldAbort = true;
-                  }
-                } else {
-                  if (targetMate < 0) {
-                    if (!isMate && score > -200) shouldAbort = true;
-                    if (isMate && score < 0 && score < targetMate) shouldAbort = true;
-                  } else {
-                    if (isMate && score >= 0 && score < targetMate) shouldAbort = true;
-                  }
-                }
-              } else if (targetCp !== null) {
-                if (turn === 'w' && !isMate && score < targetCp - (cpMargin + 200))
-                  shouldAbort = true;
-                if (turn === 'b' && !isMate && score > targetCp + (cpMargin + 200))
-                  shouldAbort = true;
-
-                if (turn === 'w' && isMate && score < 0) shouldAbort = true;
-                if (turn === 'b' && isMate && score > 0) shouldAbort = true;
-              }
-            }
-
-            // --- DISPATCH EARLY STOP ---
-            if (shouldAbort) {
-              stopSent = true;
-              clearInterval(pollInterval);
-              this.#sendUci('stop');
+          if (targetMate !== null && isMate) {
+            if (turn === 'w') {
+              if (targetMate > 0 && score > 0 && score <= targetMate) shouldAbort = true;
+              if (targetMate <= 0 && score <= 0 && score <= targetMate) shouldAbort = true;
+            } else {
+              if (targetMate < 0 && score < 0 && score >= targetMate) shouldAbort = true;
+              if (targetMate >= 0 && score >= 0 && score >= targetMate) shouldAbort = true;
             }
           }
-        }, 10);
-      }
-      const moveFound = await searchDeferred.promise;
-      if (pollInterval) clearInterval(pollInterval); // Cleanup
+
+          if (depth >= 14) {
+            if (targetMate !== null) {
+              if (turn === 'w') {
+                if (targetMate > 0) {
+                  if (!isMate && score < 200) shouldAbort = true;
+                  if (isMate && score > 0 && score > targetMate) shouldAbort = true;
+                } else {
+                  if (isMate && score <= 0 && score > targetMate) shouldAbort = true;
+                }
+              } else {
+                if (targetMate < 0) {
+                  if (!isMate && score > -200) shouldAbort = true;
+                  if (isMate && score < 0 && score < targetMate) shouldAbort = true;
+                } else {
+                  if (isMate && score >= 0 && score < targetMate) shouldAbort = true;
+                }
+              }
+            } else if (targetCp !== null) {
+              if (turn === 'w' && !isMate && score < targetCp - (cpMargin + 200))
+                shouldAbort = true;
+              if (turn === 'b' && !isMate && score > targetCp + (cpMargin + 200))
+                shouldAbort = true;
+
+              if (turn === 'w' && isMate && score < 0) shouldAbort = true;
+              if (turn === 'b' && isMate && score > 0) shouldAbort = true;
+            }
+          }
+
+          if (shouldAbort) this.#session.finish();
+        }
+      };
+
+      const { move: moveFound, isInterrupted } = await this.#think(
+        pos,
+        () => {
+          this.#setPosition(pos);
+          this.#session.send('setoption name MultiPV value 1');
+          this.#session.send(`go movetime ${moveTime} searchmoves ${remainingMoves.join(' ')}`);
+          return moveTime + OVERTIME;
+        },
+        finishWhenClear,
+      );
+      if (isInterrupted) return [];
 
       // Extract result from the raw buffer immediately, avoiding any UI sync delays
       const bestLine = this.#lineBuffer.get(1);
@@ -650,300 +648,89 @@ export class EngineStore {
     return finalMoves;
   }
 
-  async stop() {
-    await this.#stopAndWait();
-    this.#pendingPos = null;
-    this.isThinking = false;
-  }
+  // --- Talking to the engine ---
 
-  async stopAndClear() {
-    await this.#stopAndWait();
-    this.loadingPromise?.resolve();
-    this.engineError = null;
-    this.#pendingPos = null;
-    this.engineAnalysis.clear();
-    this.#totalNodes = 0;
-    this.#crashCount = 0;
-    this.#currentNps = 0;
+  /** Options for an engine that has just started. It may have been set up for another card. */
+  #engineOptions(): string[] {
+    // A game against it would leave its strength limited
+    if (!this.#session.isNative) return ['setoption name UCI_LimitStrength value false'];
 
-    // Clear the map
-    this.#lineBuffer.clear();
-    this.#mctsNodeBuffer.clear();
-
-    // Clear the timeout to prevent memory leaks across cards
-    if (this.#updateTimeout) {
-      clearTimeout(this.#updateTimeout);
-      this.#updateTimeout = null;
+    const options: string[] = [];
+    const custom: Record<string, { value?: unknown }> =
+      this.localEngines[this.activeEngineIndex]?.custom_options ?? {};
+    for (const [name, { value }] of Object.entries(custom)) {
+      if (value !== undefined && value !== '')
+        options.push(`setoption name ${name} value ${value}`);
     }
-
-    this.#bestMovePromise?.resolve('');
-
-    if (this.isThinking) {
-      this.#sendUci('stop');
-    } else {
-      this.#unlockEngine();
-      this.isThinking = false;
+    if (this.isMCTS) {
+      options.push('setoption name VerboseMoveStats value true');
+      options.push('setoption name LogLiveStats value true');
+      options.push('setoption name Temperature value 0');
     }
+    return options;
   }
 
-  destroy() {
-    this.stopAndClear();
-    if (this.#updateTimeout) clearTimeout(this.#updateTimeout);
-
-    this.#transport.disconnect();
-  }
-
-  // --- Private ---
-
-  #lockEngine() {
-    this.#idlePromise = new Promise((resolve) => {
-      this.#idleResolver = resolve;
-    });
-  }
-
-  #unlockEngine() {
-    if (this.#idleResolver) {
-      this.#idleResolver();
-      this.#idleResolver = null;
-    }
-  }
-
-  async #stopAndWait() {
-    if (this.isThinking) {
-      this.#sendUci('stop');
-      await this.#idlePromise; // Wait until _parseBestMove unlocks it
-    }
-  }
-
-  #performAiSearch(
-    pos: EnginePosition,
-    moveTime: number = this.analysisThinkingTime,
-    elo: number = this.#aiElo,
-  ) {
-    /**
-     * Keep elo value within default stockfish UCI_Elo min/max values
-     * min 1320; max 3190
-     */
-
+  /** Has it play at the strength chosen for games against it */
+  #limitStrength() {
+    // What Stockfish's UCI_Elo accepts
     const MIN_ELO = 1320;
     const MAX_ELO = 3190;
-    const MIN_TEMP = 0.0;
-    const MAX_TEMP = 2.0;
-
-    const clamp = (val: number, min: number, max: number) => Math.min(Math.max(val, min), max);
-    const clampedElo = clamp(elo, MIN_ELO, MAX_ELO);
-
-    // Trick the buffer into accepting info lines for this position
-    this.#currentPos = pos;
-    this.#pendingPos = null; // Clear queue
-
-    this.#lineBuffer.clear();
-    this.#mctsNodeBuffer.clear();
-    this.#currentNps = 0;
-    this.#totalNodes = 0;
-
-    this.#lastInfoUpdate = 0; // immediate ui update
-
-    this.#scheduleUpdate();
-
-    this.isThinking = true;
-    this.#lockEngine();
-
-    // Configure Engine for "Human" play.
-    this.#sendUci(`setoption name MultiPV value 1`);
-
-    if (this.#boardMode === 'AI') {
-      if (!this.isMCTS) {
-        this.#sendUci(`setoption name UCI_LimitStrength value true`);
-        this.#sendUci(`setoption name UCI_Elo value ${clampedElo}`);
-      } else {
-        const percentage = (clampedElo - MIN_ELO) / (MAX_ELO - MIN_ELO);
-        const temperature = MAX_TEMP - percentage * (MAX_TEMP - MIN_TEMP);
-        this.#sendUci(`setoption name Temperature value ${temperature}`);
-      }
-    }
-
-    // Start Search
-    this.#setPositionCommand(pos);
-    this.#sendUci(`setoption name MultiPV value 1`);
+    const elo = Math.min(Math.max(this.#config.aiElo, MIN_ELO), MAX_ELO);
 
     if (this.isMCTS) {
-      this.#sendUci('go infinite');
-      if (this.#analysisTimeout) clearTimeout(this.#analysisTimeout);
-      this.#analysisTimeout = setTrackedTimeout(() => {
-        if (this.isThinking) this.#sendUci('stop');
-      }, moveTime);
+      const MAX_TEMPERATURE = 2;
+      const temperature = MAX_TEMPERATURE * (1 - (elo - MIN_ELO) / (MAX_ELO - MIN_ELO));
+      this.#session.send(`setoption name Temperature value ${temperature}`);
     } else {
-      this.#sendUci(`go movetime ${moveTime}`);
+      this.#session.send('setoption name UCI_LimitStrength value true');
+      this.#session.send(`setoption name UCI_Elo value ${elo}`);
     }
   }
 
-  #processPending() {
-    if (!this.#pendingPos) return;
+  // --- Listening to the engine ---
 
-    const pos = this.#pendingPos;
-    this.#pendingPos = null; // Clear queue
+  #startListening(pos: EnginePosition) {
     this.#currentPos = pos;
-
-    const tempChess = new Chess(this.#currentFen);
-    this.#currentFenLegalMoves = tempChess.moves().length || 1;
-
-    // Reset everything first
+    this.#currentFenLegalMoves = new Chess(pos.fen).moves().length || 1;
     this.#lineBuffer.clear();
     this.#mctsNodeBuffer.clear();
     this.#currentNps = 0;
     this.#totalNodes = 0;
-
-    // Pre-load the buffers if cache exists
-    const cached = this.engineAnalysis.get(this.#currentFen);
-    if (cached) {
-
-      // Seed the buffers with the mature cached lines
-      for (const line of cached.lines) {
-        this.#lineBuffer.set(line.id, { ...line });
-
-        if (this.isMCTS && line.firstMove) {
-          const uci = line.firstMove.from + line.firstMove.to;
-          this.#mctsNodeBuffer.set(uci, { nodes: line.nodes, policy: line.policy || 0 });
-        }
-      }
-      this.#totalNodes = cached.totalNodes ?? 0;
-    }
-    this.#lastInfoUpdate = 0; // immediate ui update
-    this.isThinking = true;
-    this.#lockEngine();
-
-    // Send commands
-    this.#setPositionCommand(pos);
-    this.#sendUci(`setoption name MultiPV value ${this.engineMultiPv}`);
-    this.#sendUci(`go infinite`); // go movetime wont work for live stats with mcts
-
-    // Manage the time limit on the Svelte side
-    if (this.#analysisTimeout) clearTimeout(this.#analysisTimeout);
-    this.#analysisTimeout = setTrackedTimeout(() => {
-      if (this.isThinking) {
-        this.#sendUci('stop');
-      }
-    }, this.analysisThinkingTime);
+    this.#lastUpdate = 0; // the first lines go on screen at once
   }
 
-  #delay(ms: number) {
-    return new Promise<void>((resolve) => setTrackedTimeout(resolve, ms));
-  }
-
-  async #initWorker(pos: EnginePosition): Promise<void> {
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-
-    promise.finally(() => {
-      this.loadingPromise = null;
-      this.analyse(this.#pendingPos ?? pos);
-    });
-
-    this.loadingPromise = { promise, resolve, reject };
-
-    try {
-      await this.#transport.connect(this.activeEngineIndex);
-      if (!this.#transport.isNative) this.#engineName = BUILT_IN_ENGINE_NAME;
-    } catch (e) {
-      reject(e);
-    }
-    return promise;
-  }
-
-  #sendUci(cmd: string) {
-    this.#transport.send(cmd);
-  }
-
-  #handleEngineCrash(msg: string) {
-    this.#transport.discardWorker();
-
-    // Reset internal flags so the store knows it's no longer running
-    this.isThinking = false;
-    this.#unlockEngine(); // Release any promises waiting on _idlePromise
-
-    // If an AI move was pending, reject it or handle it
-    this.#bestMovePromise?.resolve('');
-
-    // Update UI state
-    this.activeEngineType = 'Failed';
-
-    // Automatically try to restart if the engine was supposed to be enabled
-    if (this.enabled && this.#currentPos) {
-      if (this.#crashCount < 2) {
-        this.engineError = msg;
-        this.#crashCount++;
-        console.warn(`Attempting to restart engine after crash (Attempt ${this.#crashCount})...`);
-        this.analyse(this.#currentPos);
-      } else {
-        console.error('Engine crashed repeatedly. Auto-restart aborted.');
-        this.loadingPromise?.resolve();
-        // Ensure a fallback error message exists if it wasn't caught by the regex
-        if (!this.engineError) {
-          this.engineError = 'Engine crashed repeatedly and failed to recover.';
-        }
+  /** Starts from what is known about the position, so the lines don't go back to shallow ones */
+  #recallAnalysis() {
+    const known = this.engineAnalysis.get(this.#currentFen);
+    if (!known) return;
+    for (const line of known.lines) {
+      this.#lineBuffer.set(line.id, { ...line });
+      if (this.isMCTS && line.firstMove) {
+        const uci = line.firstMove.from + line.firstMove.to;
+        this.#mctsNodeBuffer.set(uci, { nodes: line.nodes, policy: line.policy || 0 });
       }
-    } else {
-      this.loadingPromise?.resolve();
     }
+    this.#totalNodes = known.totalNodes ?? 0;
   }
 
-  #handleEngineMessage(msg: string) {
-    // The add-on's engines say who they are
-    if (this.#transport.isNative && msg.startsWith('id name')) {
-      this.#engineName = msg.replace('id name ', '').split('+')[0];
-      return;
-    }
+  /** The search is over: what it found goes on screen. Nothing to do if it never began. */
+  #stopListening(pos: EnginePosition) {
+    if (this.#currentPos !== pos) return;
+    this.#flushBuffer();
+    this.#currentPos = null;
+  }
 
-    if (msg === 'uciok') {
-      this.#crashCount = 0;
+  /** Drops all that is known, and whatever the running search still comes up with */
+  #forget() {
+    clearTimeout(this.#updateTimeout);
+    this.#updateTimeout = undefined;
+    this.#currentPos = null;
+    this.#session.abandon();
+    this.engineAnalysis.clear();
+    this.engineError = null;
+  }
 
-      if (this.#transport.isNative) {
-        let combinedCmds: string[] = [];
-        const activeEngine = this.#addonConfig.engines?.[this.activeEngineIndex];
-
-        if (activeEngine?.custom_options) {
-          const customOptions = activeEngine.custom_options as Record<string, { value?: unknown }>;
-          for (const [optName, optData] of Object.entries(customOptions)) {
-            if (optData.value !== undefined && optData.value !== '') {
-              combinedCmds.push(`setoption name ${optName} value ${optData.value}`);
-            }
-          }
-        }
-
-        if (this.isMCTS) {
-          combinedCmds.push(`setoption name VerboseMoveStats value true`);
-          combinedCmds.push(`setoption name LogLiveStats value true`);
-          combinedCmds.push(`setoption name Temperature value 0`);
-        }
-
-        combinedCmds.push('isready');
-
-        // Send as a single payload to bypass Anki bridge drops
-        this.#sendUci(combinedCmds.join('\n'));
-      } else {
-        // The worker outlives the card: a game against it would leave its strength limited
-        this.#sendUci('setoption name UCI_LimitStrength value false');
-        this.#sendUci('isready');
-      }
-      return;
-    }
-
-    if (msg === 'readyok') {
-      if (this.loadingPromise) {
-        this.loadingPromise?.resolve();
-      }
-      return;
-    }
-
-    // Not ours: the end of a search some earlier card started (see EngineTransport)
-    if (!this.isThinking) return;
-
-    // ALWAYS process bestmove to unlock the engine's idle promises
-    if (msg.startsWith('bestmove')) {
-      this.#parseBestMove(msg);
-      return;
-    }
-
+  #readLine(msg: string) {
     // Verbose output for mcts
     if (msg.startsWith('info string')) {
       // 1. Catch the Global Root Node count (Always the last line of the dump)
@@ -969,9 +756,6 @@ export class EngineStore {
       return;
     }
     if (msg.startsWith('info') && msg.includes('pv')) {
-      // Only block 'info' if we are explicitly waiting for a 'bestmove'
-      if (this.#pendingPos) return;
-
       // Parse immediately into the buffer (cheap)
       this.#parseInfoToBuffer(msg);
 
@@ -980,26 +764,23 @@ export class EngineStore {
     }
   }
 
-  #setPositionCommand(pos: EnginePosition) {
+  #setPosition(pos: EnginePosition) {
     if (pos.uciMoves.includes(NULL_UCI)) {
       // Engines refuse a null move, and would stop at the position before it
-      this.#sendUci(`position fen ${pos.fen}`);
+      this.#session.send(`position fen ${pos.fen}`);
       return;
     }
     const isDefault = pos.startFen === DEFAULT_POSITION;
     const moveStr = pos.uciMoves ? ` moves ${pos.uciMoves}` : '';
 
     if (isDefault) {
-      this.#sendUci(`position startpos${moveStr}`);
+      this.#session.send(`position startpos${moveStr}`);
     } else {
-      this.#sendUci(`position fen ${pos.startFen}${moveStr}`);
+      this.#session.send(`position fen ${pos.startFen}${moveStr}`);
     }
   }
 
   #parseInfoToBuffer(msg: string) {
-    // Final safety check: Does this message belong to the FEN
-    // the UI is actually displaying right now?
-    if (!this.#currentPos || this.#pendingPos) return;
     try {
       const parts = msg.split(' ');
 
@@ -1147,11 +928,9 @@ export class EngineStore {
     });
 
     // Mark the time and clear the timeout handle
-    this.#lastInfoUpdate = performance.now();
-    if (this.#updateTimeout) {
-      clearTimeout(this.#updateTimeout);
-      this.#updateTimeout = null;
-    }
+    this.#lastUpdate = performance.now();
+    clearTimeout(this.#updateTimeout);
+    this.#updateTimeout = undefined;
   }
 
   #scheduleUpdate() {
@@ -1166,37 +945,13 @@ export class EngineStore {
       return;
     }
 
-    const now = performance.now();
-    const timeSinceLast = now - this.#lastInfoUpdate;
-    const throttleDelay = 500; // ms
-
-    if (timeSinceLast > throttleDelay) {
-      // --- LEADING EDGE: Update Immediately ---
-      // If it's been a while since the last update (or it's the first one),
-      this.#flushBuffer();
-    } else {
-      // --- TRAILING EDGE: Schedule for later ---
-      // If we updated recently, wait for the remainder of the cooldown
-      // to prevent UI freezing.
-      const waitTime = throttleDelay - timeSinceLast;
-
-      this.#updateTimeout = setTrackedTimeout(() => {
-        if (!this.enabled) return;
-        this.#flushBuffer();
-      }, waitTime);
-    }
-  }
-
-  #parseBestMove(msg: string) {
-    this.#flushBuffer();
-    this.isThinking = false;
-    this.#unlockEngine();
-    if (this.#analysisTimeout) clearTimeout(this.#analysisTimeout);
-    // Intercept for AI Move
-    if (this.#bestMovePromise) {
-      const parts = msg.split(' ');
-      const bestMoveUci = parts[1];
-      this.#bestMovePromise.resolve(bestMoveUci);
-    }
+    // Often enough to follow, but not so often that the page freezes
+    const wait = this.#lastUpdate + UPDATE_INTERVAL - performance.now();
+    if (wait <= 0) this.#flushBuffer();
+    else this.#updateTimeout = window.setTimeout(() => this.#flushBuffer(), wait);
   }
 }
+
+/** Whether the engine can be given a position */
+const isLegal = (pos: EnginePosition) =>
+  isEnginePosition(pos.startFen) && isEnginePosition(pos.fen);

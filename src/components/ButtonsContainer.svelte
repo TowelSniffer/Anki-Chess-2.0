@@ -193,7 +193,6 @@
   <button
     class="iconBtn"
     class:active-toggle={engineStore.enabled}
-    disabled={!!engineStore.loadingPromise}
     title={shortcutTip(engineStore.enabled ? 'Turn Engine Off' : 'Turn Engine On', 'engineToggle')}
     onclick={() => {
       const enginePos = {
@@ -204,7 +203,7 @@
       engineStore.toggle(enginePos);
     }}
   >
-    {#if engineStore.loadingPromise}
+    {#if engineStore.enabled && engineStore.isStarting}
       <span class="md-small icon-spin"><IconSync /></span>
     {:else if engineStore.enabled}
       <span class="md-small"><IconDevBoard /></span>

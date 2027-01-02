@@ -86,7 +86,7 @@ export function getEngineOptionsData(
       value: userConfig.opts.addonEngineIndex ?? -1,
       onChange: (val: number) => {
         userConfig.opts.addonEngineIndex = val;
-        gameStore?.engineStore.setEngineIndex(val);
+        gameStore?.engineStore.switchEngine();
         saveEditorOptions();
       },
       options: [

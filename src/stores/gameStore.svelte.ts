@@ -165,10 +165,6 @@ export class GameStore {
 
     this.#enterMode(); // the card itself is opened once there is a board, see loadCgInstance
 
-    $effect(() => {
-      $inspect(this.pgnPath);
-    });
-
     // "Play both sides" can be switched while a puzzle is open: start it again the other way
     $effect(() => {
       const mode = this.boardMode;
@@ -947,7 +943,7 @@ export class GameStore {
   #enterMode() {
     const mode = this.boardMode;
     this.#enteredMode = mode;
-    this.engineStore.stopAndClear();
+    this.engineStore.reset();
     this.timerStore.reset();
     // The back side shows where the front's clock stopped; a new puzzle starts without one
     this.finishedClock = mode === 'Viewer' ? this.#storage.finishedClock : null;
@@ -1135,8 +1131,7 @@ export class GameStore {
     this.pendingPromotion = null;
     this.wrongMove = null;
     this.#viewOnly = false;
-    this.engineStore.stop();
-    this.engineStore.enabled = false;
+    this.engineStore.turnOff();
     destroyTimeouts();
     this.playback.stop();
   }
